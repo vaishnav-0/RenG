@@ -1785,6 +1785,8 @@ internal class RenGRenderer(
             // It is chosen after acquisition, so nothing acquired, rasterised or keyed depends on it.
             exaggeration = plan.terrainExaggeration ?: acquired.terrainExaggeration,
             demTiles = demTiles,
+            // ADR 0101, on the exaggeration's terms: chosen after acquisition, keyed into nothing.
+            floorMetres = plan.terrainFloorMetres,
         )
     }
 
@@ -3611,6 +3613,7 @@ internal class RenGRenderer(
             decode = demDecodeCoefficients(terrain.encoding),
             interiorSizePx = terrain.tileSizePx,
             exaggeration = terrain.exaggeration,
+            floorMetres = terrain.floorMetres,
             cellsPerTileSide = terrainCellsPerTileSide(
                 terrain = TerrainGranularityInputs(terrain.tileSizePx),
                 projectionMode = frame.projectionMode,

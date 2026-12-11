@@ -537,7 +537,9 @@ nothing else. Relief shading is the style's business — a style that wants it d
 layer, which the engine draws into the tile image — with one exception, below. How far it is
 exaggerated is the style's `terrain.exaggeration` unless the frame names its own
 (`FramePlan.terrainExaggeration`, ADR 0100), which is a per-frame value: it changes no tile, DEM texture
-or key, so it may ease with the camera's zoom from frame to frame.
+or key, so it may ease with the camera's zoom from frame to frame. A frame may also name a floor
+(`FramePlan.terrainFloorMetres`, ADR 0101) that elevations below it are raised to before they are
+exaggerated, so a DEM's bathymetry draws as a level sea, on the same per-frame terms.
 _Avoid_: Elevation model, heightmap, DEM (that is the *source data*, not the drawn thing), relief,
 hillshade (that is a style layer type and means shading, not displacement).
 

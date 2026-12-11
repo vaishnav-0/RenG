@@ -30,12 +30,14 @@ import com.rohittp.reng.internal.terrain.demTileWindowFor
  * [exaggeration] is the frame's (ADR 0100): its [FramePlan.terrainExaggeration] when it names one,
  * otherwise the style's. It is the one thing here that is not a property of the acquired DEM, and it
  * feeds no key: [texelsBySource], the padded textures and their residency are the same whatever it is.
+ * [floorMetres] is the frame's [FramePlan.terrainFloorMetres] (ADR 0101), on the same terms.
  */
 internal class PreparedTerrain(
     internal val encoding: DemEncoding,
     internal val tileSizePx: Int,
     internal val exaggeration: Double,
     demTiles: Map<CanonicalBasemapTile, AcquiredDemTile>,
+    internal val floorMetres: Double? = null,
 ) {
     private val demSnapshot: Map<CanonicalBasemapTile, AcquiredDemTile> = LinkedHashMap(demTiles)
 
@@ -110,6 +112,7 @@ internal class PreparedTerrain(
             lod = lod,
             interiorSizePx = tileSizePx,
             exaggeration = exaggeration,
+            floorMetres = floorMetres,
             encoding = encoding,
             tiles = tiles,
             texelsBySource = texelsBySource,

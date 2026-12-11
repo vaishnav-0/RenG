@@ -210,6 +210,35 @@ class GroundSurfaceTest {
     }
 
     /**
+     * **A floor clamps each corner before the exaggeration and before interpolation (ADR 0101)**,
+     * which is the vertex shader's order: it clamps per vertex and the mesh interpolates. Halfway
+     * between a -100 m column and a 200 m column, floored at 0, the surface is `(0 + 200) / 2`, where
+     * clamping the interpolated -100/200 mean would answer `max(50, 0)`; with no floor it is 50.
+     * Below-floor ground reads exactly the floor, and the ceiling never falls below Everest's.
+     */
+    @Test
+    fun aFloorClampsEachCornerBeforeInterpolationAndExaggeration() {
+        val source = DemTileCoordinate(z = 1, x = 0, y = 0)
+        // -400 m at column 0 rising by 300 m a column: `-10000 + (96000 + x * 3000) * 0.1`.
+        val texels = mapOf(source to texels(interior = 8, packed = { x, _ -> 96_000 + x * 3_000 }, digest = "f"))
+        fun surface(floor: Double?) = GroundSurface(
+            lod = 1,
+            interiorSizePx = 8,
+            exaggeration = 2.0,
+            floorMetres = floor,
+            encoding = DemEncoding.MAPBOX,
+            tiles = mapOf(source to GroundSurfaceTile(source, DemTileWindow(childScale = 1, childX = 0, childY = 0))),
+            texelsBySource = texels,
+        )
+        val betweenColumnsOneAndTwo = 1.5 / 16.0
+        assertEquals(100.0 * 2.0, surface(0.0).elevationMetresAt(betweenColumnsOneAndTwo, 0.0, cellsPerTileSide = 8))
+        assertEquals(50.0 * 2.0, surface(null).elevationMetresAt(betweenColumnsOneAndTwo, 0.0, cellsPerTileSide = 8))
+        assertEquals(0.0, surface(0.0).elevationMetresAt(0.0, 0.0, cellsPerTileSide = 8), "below the floor reads the floor")
+        assertEquals(-400.0 * 2.0, surface(null).elevationMetresAt(0.0, 0.0, cellsPerTileSide = 8))
+        assertEquals(8_849.0 * 2.0, surface(0.0).ceilingMetres)
+    }
+
+    /**
      * **The granularity is an input, and getting it from the wrong place changes the answer.**
      *
      * `SceneContent` reconciles terrain's granularity claim with the globe's curvature claim and draws

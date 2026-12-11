@@ -209,6 +209,8 @@ internal class SceneTerrain(
     val interiorSizePx: Int,
     val exaggeration: Double,
     val cellsPerTileSide: Int,
+    /** The frame's terrain floor in metres (ADR 0101), or `null` for none. */
+    val floorMetres: Double? = null,
     /**
      * The same displaced surface, readable on the CPU, or `null` when nothing in this frame asked a
      * question of it.
@@ -1135,7 +1137,10 @@ internal class SceneContent(
             GroundDemUniforms(
                 decode = it.decode,
                 interiorSizePx = it.interiorSizePx,
-                exaggeration = it.exaggeration.toFloat(),
+                // Narrowed within `Float`'s range: a plan may carry any finite `Double` (ADR 0100,
+                // 0101), and one past `Float.MAX_VALUE` must not become an infinite uniform.
+                exaggeration = it.exaggeration.toFiniteFloat(),
+                floorMetres = it.floorMetres?.toFiniteFloat() ?: NO_GROUND_FLOOR_METRES,
             )
         }
         fun mercatorTiles(source: List<SceneGroundTile>, camera: ResolvedMercatorCamera): List<ResolvedGroundTile> =
@@ -2084,3 +2089,7 @@ internal class ConsumerValueHistory(private val capturing: TextureUnitCapturingB
         for (unit in bindings.indices) rebindConsumerUnit(binding, unit, bindings[unit])
     }
 }
+
+/** This value as the nearest finite `Float`: identity for every value inside `Float`'s range. */
+private fun Double.toFiniteFloat(): Float =
+    coerceIn(-Float.MAX_VALUE.toDouble(), Float.MAX_VALUE.toDouble()).toFloat()

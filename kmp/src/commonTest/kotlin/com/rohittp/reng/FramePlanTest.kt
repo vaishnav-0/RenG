@@ -54,6 +54,23 @@ class FramePlanTest {
         assertNotEquals(first, FramePlan(0, camera()))
     }
 
+    /** ADR 0101: a frame's terrain floor is any finite value, and it takes part in equality. */
+    @Test
+    fun terrainFloorValidatesAndParticipatesInEquality() {
+        for (refused in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            assertFailsWith<IllegalArgumentException>("a floor of $refused was accepted") {
+                FramePlan(0, camera(), terrainFloorMetres = refused)
+            }
+        }
+        assertEquals(null, FramePlan(0, camera()).terrainFloorMetres)
+        assertEquals(-120.0, FramePlan(0, camera(), terrainFloorMetres = -120.0).terrainFloorMetres)
+        val first = FramePlan(0, camera(), terrainFloorMetres = 0.0)
+        assertEquals(first, FramePlan(0, camera(), terrainFloorMetres = 0.0))
+        assertEquals(first.hashCode(), FramePlan(0, camera(), terrainFloorMetres = 0.0).hashCode())
+        assertNotEquals(first, FramePlan(0, camera(), terrainFloorMetres = -50.0))
+        assertNotEquals(first, FramePlan(0, camera()))
+    }
+
     /**
      * `drawLabels` is orthogonal to `drawBasemap`: all four pairings construct, none is refused, and
      * each is a distinct plan. Asserting the four are pairwise **different** rather than "a plan

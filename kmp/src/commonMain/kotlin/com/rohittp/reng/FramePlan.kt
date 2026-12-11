@@ -103,6 +103,22 @@ public class FramePlan(
      * Appended after [lines] for the ABI reason [backdrop] records.
      */
     terrainExaggeration: Double? = null,
+    /**
+     * The lowest elevation, in metres, this frame's ground is drawn at (ADR 0101), or `null` for no
+     * floor -- what every frame written before this field existed means, and pixel-identical to it.
+     *
+     * Every DEM elevation below it is raised to it **before** [terrainExaggeration] (or the style's
+     * exaggeration) multiplies it, so a floor of `0` draws a Terrarium ocean's bathymetry as a smooth
+     * sea at sea level however strongly the land is exaggerated. Like the exaggeration it is a uniform
+     * and a clamp on the CPU's elevation lookups, never an input to a tile, a DEM texture or a key, so
+     * it may change on every frame for free; it applies everywhere the exaggeration does -- the
+     * ground's displacement, terrain shading's slopes (floored ground is flat and shades flat, with a
+     * slope only where the coast rises out of it), `GROUND_RELATIVE` content and label anchors. Any
+     * finite value; a frame whose style declares no terrain ignores it.
+     *
+     * Appended after [terrainExaggeration] for the ABI reason [backdrop] records.
+     */
+    terrainFloorMetres: Double? = null,
 ) {
     public val frameIndex: Long
     public val camera: Camera
@@ -137,12 +153,14 @@ public class FramePlan(
     public val lighting: Lighting?
     public val water: WaterTreatment?
     public val terrainExaggeration: Double?
+    public val terrainFloorMetres: Double?
 
     init {
         require(frameIndex >= 0L) { "frameIndex must be non-negative" }
         require(terrainExaggeration == null || (terrainExaggeration.isFinite() && terrainExaggeration >= 0.0)) {
             "a terrain exaggeration is finite and not negative"
         }
+        require(terrainFloorMetres == null || terrainFloorMetres.isFinite()) { "a terrain floor is finite" }
         val validatedCamera = camera
         val validatedProjectionMode = projectionMode
         val stickerCopy = ArrayList(stickers)
@@ -166,6 +184,7 @@ public class FramePlan(
         this.lighting = lighting
         this.water = water
         this.terrainExaggeration = terrainExaggeration
+        this.terrainFloorMetres = terrainFloorMetres
     }
 
     override fun equals(other: Any?): Boolean =
@@ -185,7 +204,8 @@ public class FramePlan(
             lighting == other.lighting &&
             water == other.water &&
             lineSnapshot == other.lineSnapshot &&
-            terrainExaggeration == other.terrainExaggeration
+            terrainExaggeration == other.terrainExaggeration &&
+            terrainFloorMetres == other.terrainFloorMetres
 
     override fun hashCode(): Int {
         var result = frameIndex.hashCode()
@@ -204,6 +224,7 @@ public class FramePlan(
         result = 31 * result + water.hashCode()
         result = 31 * result + lineSnapshot.hashCode()
         result = 31 * result + terrainExaggeration.hashCode()
+        result = 31 * result + terrainFloorMetres.hashCode()
         return result
     }
 

@@ -32,6 +32,7 @@ import com.rohittp.reng.internal.gl.GroundPipelineResult
 import com.rohittp.reng.internal.gl.GroundTileDem
 import com.rohittp.reng.internal.gl.MercatorGroundElevationFrame
 import com.rohittp.reng.internal.gl.MercatorGroundTileDem
+import com.rohittp.reng.internal.gl.NO_GROUND_FLOOR_METRES
 import com.rohittp.reng.internal.gl.ResolvedGlobeGroundTile
 import com.rohittp.reng.internal.gl.ResolvedGroundTile
 import com.rohittp.reng.internal.gl.SCENE_LIGHT_AMBIENT
@@ -152,6 +153,11 @@ internal fun runGroundShadingReadback(binding: GlBinding, dialect: ShaderDialect
     val coarseRamp = createDemTexture(binding) { _, row ->
         (SHADING_PADDED - 1 - row).toDouble() * SHADING_COARSE_STEP_METRES
     }
+    // A south-up ramp sunk wholly below sea level, -6,000 m to -600 m (ADR 0101): south-facing because
+    // that facing separates furthest from flat (see `assertExaggerationReachesTheNormal`).
+    val sunkenRamp = createDemTexture(binding) { _, row ->
+        row.toDouble() * SHADING_SUNKEN_STEP_METRES - SHADING_SUNKEN_DEPTH_METRES
+    }
     val globeRamp = createDemTexture(binding) { _, row ->
         (SHADING_PADDED - 1 - row).toDouble() * SHADING_GLOBE_STEP_METRES
     }
@@ -165,8 +171,9 @@ internal fun runGroundShadingReadback(binding: GlBinding, dialect: ShaderDialect
         assertTheNormalReadsThePaddedRing(fixture, level, ringOnly)
         assertExaggerationReachesTheNormal(fixture, northUp)
         assertTheGlobeGroundIsShadedToo(fixture, level, globeRamp)
+        assertAFlooredGroundShadesFlat(fixture, sunkenRamp)
     } finally {
-        (ramps + listOf(level, ringOnly, coarseRamp, globeRamp, colour)).forEach {
+        (ramps + listOf(level, ringOnly, coarseRamp, globeRamp, sunkenRamp, colour)).forEach {
             binding.deleteTextures(1, intArrayOf(it))
         }
         deleteGlobeGroundPipeline(binding, shadedPrograms, shadedGlobe)
@@ -473,6 +480,30 @@ private fun assertExaggerationReachesTheNormal(fixture: ShadingFixture, rampDem:
 }
 
 /**
+ * **A floor flattens the normal as well as the height (ADR 0101).** A ramp sunk wholly below sea
+ * level, floored at 0, is level ground at 0: both taps of every central difference clamp to the same
+ * value, so the normal is `(0, 0, 1)` to the bit and the shaded frame must equal the unshaded one byte
+ * for byte -- [assertShadingLeavesGroundWithNoReliefAlone]'s exactness, reached through the clamp.
+ * The same ramp with no floor is a real slope and must shade visibly, which is what keeps the first
+ * half from being met by a build that never shades.
+ */
+private fun assertAFlooredGroundShadesFlat(fixture: ShadingFixture, sunkenDem: Int) {
+    val flooredUnshaded = fixture.renderMercator(dem = sunkenDem, shaded = false, floorMetres = 0.0f)
+    val flooredShaded = fixture.renderMercator(dem = sunkenDem, shaded = true, floorMetres = 0.0f)
+    assertFramesIdentical(
+        flooredUnshaded,
+        flooredShaded,
+        "a ramp floored flat must shade as level ground",
+    )
+    val sloped = fixture.renderMercator(dem = sunkenDem, shaded = true).redAt(SHADING_CENTRE, SHADING_CENTRE)
+    println("RenG ground shading readback: the sunken ramp shades $sloped unfloored, $SHADING_TILE_GREY floored")
+    assertTrue(
+        abs(sloped - SHADING_TILE_GREY) >= SHADING_FACING_MARGIN,
+        "without a floor the sunken ramp is a slope and must shade; it shaded $sloped",
+    )
+}
+
+/**
  * The shared normal source reaches the sphere's program too, with the sphere's own
  * `cos(latitude)` — which is a local it already computes rather than Mercator's `cosh` term, whose
  * KDoc records it would be exactly 2x wrong at latitude 60 and perfectly right at the equator.
@@ -572,6 +603,7 @@ private class ShadingFixture(
         exaggeration: Float = SHADING_EXAGGERATION,
         lod: Int = SHADING_LOD,
         tileY: Int = SHADING_TILE_Y,
+        floorMetres: Float = NO_GROUND_FLOOR_METRES,
     ): ShadingFrame = render {
         drawGround(
             binding = binding,
@@ -595,7 +627,7 @@ private class ShadingFixture(
             cellsPerTileSide = SHADING_CELLS,
             elevation = dem?.let {
                 MercatorGroundElevationFrame(
-                    dem = demUniforms(exaggeration),
+                    dem = demUniforms(exaggeration, floorMetres),
                     equatorialLogicalPixelsPerMetre = SHADING_LOGICAL_PIXELS_PER_METRE,
                 )
             },
@@ -641,10 +673,14 @@ private class ShadingFixture(
         )
     }
 
-    private fun demUniforms(exaggeration: Float): GroundDemUniforms = GroundDemUniforms(
+    private fun demUniforms(
+        exaggeration: Float,
+        floorMetres: Float = NO_GROUND_FLOOR_METRES,
+    ): GroundDemUniforms = GroundDemUniforms(
         decode = demDecodeCoefficients(SHADING_ENCODING),
         interiorSizePx = SHADING_INTERIOR,
         exaggeration = exaggeration,
+        floorMetres = floorMetres,
     )
 
     private inline fun render(draw: () -> Unit): ShadingFrame {
@@ -893,6 +929,10 @@ private const val SHADING_TILE_GREY: Int = 128
  * Zero is the other stationary point. 0.49 is on the steep part of the curve, away from both.
  */
 private const val SHADING_STEP_METRES: Double = 1_200.0
+
+/** ADR 0101's sunken ramp: half [SHADING_STEP_METRES] a texel, so all ten rows stay encodable below 0. */
+private const val SHADING_SUNKEN_STEP_METRES: Double = 600.0
+private const val SHADING_SUNKEN_DEPTH_METRES: Double = 6_000.0
 
 /** The uniform height [assertShadingLeavesGroundWithNoReliefAlone] uses, and it is **not** zero. */
 private const val SHADING_LEVEL_METRES: Double = 768.0

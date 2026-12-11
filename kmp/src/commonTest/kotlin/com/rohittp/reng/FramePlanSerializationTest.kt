@@ -155,6 +155,7 @@ class FramePlanSerializationTest {
                     ),
                 ),
                 terrainExaggeration = 32.5,
+                terrainFloorMetres = -12.5,
             )
         }
 
@@ -209,6 +210,8 @@ class FramePlanSerializationTest {
             "waterMask", "resolution", "specular", "shininess", "water",
             // ADR 0100
             "terrainExaggeration",
+            // ADR 0101
+            "terrainFloorMetres",
             // Camera
             "latitude", "unwrappedLongitude", "zoom", "bearing", "pitch",
             // Placement
@@ -273,6 +276,7 @@ class FramePlanSerializationTest {
             "a specular with no shininess" to valid.replace("\"shininess\":16.0", "\"shininess\":0.0"),
             "a negative specular" to valid.replace("\"strength\":0.35", "\"strength\":-0.35"),
             "a negative terrain exaggeration" to valid.replace("\"terrainExaggeration\":32.5", "\"terrainExaggeration\":-32.5"),
+            "a terrain floor past any finite value" to valid.replace("\"terrainFloorMetres\":-12.5", "\"terrainFloorMetres\":1e400"),
             "limb darkening stronger than one" to valid.replace("\"strength\":0.4", "\"strength\":1.4"),
             "ground-relative altitude on a screen-anchored position" to
                 valid.replace("\"positionMode\":\"MAP\"", "\"positionMode\":\"SCREEN\""),

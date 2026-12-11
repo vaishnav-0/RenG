@@ -81,6 +81,11 @@ internal class GroundSurface(
      * as the vertex shader applies it.
      */
     val exaggeration: Double,
+    /**
+     * The frame's terrain floor (ADR 0101), or `null` for none: every texel below it reads as it,
+     * before [exaggeration], exactly as the vertex shader clamps it.
+     */
+    val floorMetres: Double? = null,
     private val encoding: DemEncoding,
     tiles: Map<DemTileCoordinate, GroundSurfaceTile>,
     texelsBySource: Map<DemTileCoordinate, DemTexels>,
@@ -106,7 +111,8 @@ internal class GroundSurface(
      * Read by the globe's geometry visibility footprint (ADR 0100), which must admit a draped cell
      * that the raised ground lifts over the limb.
      */
-    val ceilingMetres: Double get() = HIGHEST_SUMMIT_METRES * exaggeration.coerceAtLeast(0.0)
+    val ceilingMetres: Double
+        get() = maxOf(HIGHEST_SUMMIT_METRES, floorMetres ?: HIGHEST_SUMMIT_METRES) * exaggeration.coerceAtLeast(0.0)
 
     /** True when no tile in this frame carries a DEM, so every lookup would answer `null` anyway. */
     val isEmpty: Boolean get() = tileSnapshot.isEmpty()
@@ -217,7 +223,10 @@ internal class GroundSurface(
         val interior = interiorSizePx
         val texelX = floor(sourceU * interior.toDouble()).toInt().coerceIn(0, interior)
         val texelY = floor(sourceV * interior.toDouble()).toInt().coerceIn(0, interior)
-        return paddedTexelMetres(tile.source, texelX, texelY)
+        val metres = paddedTexelMetres(tile.source, texelX, texelY)
+        // ADR 0101: the floor clamps the texel, before the exaggeration and before interpolation --
+        // the shader's order, since it clamps per vertex and the mesh interpolates between them.
+        return floorMetres?.let { maxOf(metres, it) } ?: metres
     }
 
     /**

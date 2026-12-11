@@ -62,6 +62,7 @@ internal const val GROUND_ELEVATION_SOURCE: String =
         "uniform highp vec4 rengGroundDemWindow;\n" +
         "uniform highp vec4 rengGroundDemDecode;\n" +
         "uniform highp vec2 rengGroundDemGrid;\n" +
+        "uniform highp float rengGroundDemFloor;\n" +
         "float rengGroundElevationMetres(vec2 grid) {\n" +
         "    float interior = rengGroundDemGrid.x;\n" +
         "    vec2 source = vec2(\n" +
@@ -69,8 +70,8 @@ internal const val GROUND_ELEVATION_SOURCE: String =
         "        mix(rengGroundDemWindow.z, rengGroundDemWindow.w, grid.y));\n" +
         "    vec2 centre = (floor(source * interior) + 1.5) / (interior + 2.0);\n" +
         "    vec3 channels = textureLod(rengGroundDem, centre, 0.0).rgb;\n" +
-        "    return (dot(channels, rengGroundDemDecode.xyz) + rengGroundDemDecode.w) *\n" +
-        "        rengGroundDemGrid.y;\n" +
+        "    return max(dot(channels, rengGroundDemDecode.xyz) + rengGroundDemDecode.w,\n" +
+        "        rengGroundDemFloor) * rengGroundDemGrid.y;\n" +
         "}\n"
 
 /**
@@ -149,6 +150,15 @@ internal const val GROUND_DEM_SAMPLER_UNIFORM_NAME: String = "rengGroundDem"
 internal const val GROUND_DEM_WINDOW_UNIFORM_NAME: String = "rengGroundDemWindow"
 internal const val GROUND_DEM_DECODE_UNIFORM_NAME: String = "rengGroundDemDecode"
 internal const val GROUND_DEM_GRID_UNIFORM_NAME: String = "rengGroundDemGrid"
+internal const val GROUND_DEM_FLOOR_UNIFORM_NAME: String = "rengGroundDemFloor"
+
+/**
+ * The floor uploaded when a frame names none (ADR 0101): the most negative finite `Float`, so the
+ * shader's `max` returns the decoded elevation itself, bit for bit, and a frame without a floor draws
+ * exactly what it drew before the uniform existed. A real DEM's deepest value, about -11 km, is
+ * nowhere near it.
+ */
+internal const val NO_GROUND_FLOOR_METRES: Float = -Float.MAX_VALUE
 internal const val GROUND_TILE_SIDE_METRES_UNIFORM_NAME: String = "rengGroundTileSideMetres"
 
 /**
@@ -219,6 +229,8 @@ internal class GroundDemUniforms(
     decode: FloatArray,
     val interiorSizePx: Int,
     val exaggeration: Float,
+    /** The frame's terrain floor (ADR 0101), or [NO_GROUND_FLOOR_METRES] for none. */
+    val floorMetres: Float = NO_GROUND_FLOOR_METRES,
 ) {
     val decode: FloatArray = decode.copyOf()
 
@@ -226,6 +238,7 @@ internal class GroundDemUniforms(
         require(decode.size == 4) { "a DEM decode carries three weights and an offset" }
         require(interiorSizePx > 0) { "a DEM tile has a positive interior" }
         require(exaggeration.isFinite()) { "an exaggeration is finite" }
+        require(floorMetres.isFinite()) { "a terrain floor is finite" }
     }
 }
 
@@ -338,6 +351,7 @@ internal class GroundElevationUniformLocations(
     val decode: Int,
     val grid: Int,
     val tileSideMetres: Int,
+    val floor: Int = -1,
 )
 
 internal fun resolveGroundElevationUniforms(
@@ -349,6 +363,7 @@ internal fun resolveGroundElevationUniforms(
     decode = binding.getUniformLocation(program, GROUND_DEM_DECODE_UNIFORM_NAME),
     grid = binding.getUniformLocation(program, GROUND_DEM_GRID_UNIFORM_NAME),
     tileSideMetres = binding.getUniformLocation(program, GROUND_TILE_SIDE_METRES_UNIFORM_NAME),
+    floor = binding.getUniformLocation(program, GROUND_DEM_FLOOR_UNIFORM_NAME),
 )
 
 /**
@@ -371,6 +386,8 @@ internal fun bindGroundElevationFrame(
     if (locations.grid >= 0) {
         binding.uniform2f(locations.grid, dem.interiorSizePx.toFloat(), dem.exaggeration)
     }
+    // Always uploaded when declared: an unset uniform reads 0, which would floor every basin at sea level.
+    if (locations.floor >= 0) binding.uniform1f(locations.floor, dem.floorMetres)
 }
 
 /**

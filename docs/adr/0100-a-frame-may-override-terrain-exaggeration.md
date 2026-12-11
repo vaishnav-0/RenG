@@ -77,3 +77,5 @@ a ground-relative sticker under an override of 250 is the absolute `250 km` stic
 the style's `500 km` one; and a frame that changes only its exaggeration prepares exactly what a repeated
 frame prepares. `FramePlanTest` and `FramePlanSerializationTest` cover the value, its equality, the round trip
 and the refusal; `GeometryGridTest` covers the drape ceiling.
+
+**Amended by ADR 0101**, which adds a per-frame terrain floor on exactly these terms.

@@ -255,6 +255,12 @@ internal fun runTerrainFrameReadbackSuite(
         failures.run("changing the exaggeration prepares nothing new") {
             assertChangingTheExaggerationPreparesNothingNew(fixture)
         }
+        failures.run("a terrain floor smooths the sea") {
+            assertATerrainFloorSmoothsTheSea(fixture)
+        }
+        failures.run("a ground-relative sticker rides the floored surface") {
+            assertAGroundRelativeStickerRidesTheFlooredSurface(fixture)
+        }
     } finally {
         fineRenderer.close()
         plainRenderer.close()
@@ -295,7 +301,7 @@ private class CollectedTerrainFrameFailures {
     }
 }
 
-private const val TERRAIN_FRAME_CASE_COUNT: Int = 13
+private const val TERRAIN_FRAME_CASE_COUNT: Int = 15
 
 // ---- case 1: the seam ---------------------------------------------------------------------------
 
@@ -765,6 +771,12 @@ private enum class DemRelief {
      * longitude 0 now, which is 78 degrees from the western limb and 100 from the eastern.
      */
     EASTERN_HALF,
+
+    /** [BASIN_METRES] everywhere: a sea floor, which only a terrain floor (ADR 0101) keeps level. */
+    BASIN,
+
+    /** [BASIN_METRES] on the eastern half and sea level on the western, [EASTERN_HALF]'s shape sunk. */
+    EASTERN_BASIN,
     ;
 
     fun demFor(lod: Int, tileX: Int): ByteArray = when (this) {
@@ -773,6 +785,8 @@ private enum class DemRelief {
         RIDGE -> DEM_RIDGE_PNG
         ALTERNATING_BY_TILE_COLUMN -> if (tileX % 2 == 0) DEM_SEA_LEVEL_PNG else DEM_SUMMIT_PNG
         EASTERN_HALF -> if (tileX * 2 >= (1 shl lod)) DEM_SUMMIT_PNG else DEM_SEA_LEVEL_PNG
+        BASIN -> DEM_BASIN_PNG
+        EASTERN_BASIN -> if (tileX * 2 >= (1 shl lod)) DEM_BASIN_PNG else DEM_SEA_LEVEL_PNG
     }
 }
 
@@ -1427,8 +1441,8 @@ private fun assertAGroundRelativeStickerRidesTheFrameExaggeration(fixture: Terra
 /**
  * **Changing the exaggeration between frames prepares nothing a repeated frame would not.**
  *
- * Three frames of one camera: the first warms residency, the second repeats it, the third changes
- * only the exaggeration. The third must make exactly the second's transport requests and rasterise
+ * Frames of one camera: the first warms residency, the second repeats it, the third changes only
+ * the exaggeration and a fourth only the terrain floor (ADR 0101). The third must make exactly the second's transport requests and rasterise
  * exactly as many basemap tiles -- none, once they are resident (ADR 0046). The DEM's padded texture
  * is keyed by its content alone (`PaddedDemTexture.contentKey`), so it is not re-uploaded either; the
  * exaggeration is a uniform and a multiplier on the CPU surface, chosen after acquisition.
@@ -1439,9 +1453,18 @@ private fun assertChangingTheExaggerationPreparesNothingNew(fixture: TerrainFram
         val warm = fixture.preparationWork(camera, mode, DemRelief.SUMMIT, terrainExaggeration = 40.0)
         val repeated = fixture.preparationWork(camera, mode, DemRelief.SUMMIT, terrainExaggeration = 40.0)
         val changed = fixture.preparationWork(camera, mode, DemRelief.SUMMIT, terrainExaggeration = 2.5)
+        val floored = fixture.preparationWork(
+            camera, mode, DemRelief.SUMMIT, terrainExaggeration = 2.5, terrainFloorMetres = 0.0,
+        )
         println(
             "RenG terrain frame readback: $mode preparation work warm=$warm repeated=$repeated " +
-                "changed=$changed",
+                "changed=$changed floored=$floored",
+        )
+        assertEquals(
+            repeated,
+            floored,
+            "$mode: a frame that changes only its terrain floor (ADR 0101) must prepare exactly what a " +
+                "repeated frame prepares",
         )
         assertEquals(
             repeated,
@@ -1476,6 +1499,111 @@ private const val MAXIMUM_LIMB_PREDICTION_ERROR_PIXELS: Double = 1.0
 /** Two whole-pixel rises of about 25 and 50 pixels put a ratio within about 0.1 of its prediction. */
 private const val MAXIMUM_DOUBLING_RATIO_ERROR: Double = 0.1
 
+
+// ---- cases 14 and 15: a frame's terrain floor (ADR 0101) ----------------------------------------
+
+/**
+ * **A floor of 0 draws a sunken sea as the sea-level sphere.** The eastern half of the world is a
+ * basin at [BASIN_METRES], which the 500 style exaggerates to 500 kilometres below the ellipsoid, so
+ * with no floor the globe's eastern limb dents inward -- Terrarium bathymetry under a boosted
+ * exaggeration, which is the defect this field exists for -- while the western limb, over sea level,
+ * does not move. With a floor of 0 the basin is raised to sea level before it is exaggerated, so both
+ * limbs must land exactly where the sea-level DEM's do, and the whole frame within case 3's
+ * subdivision budget of it (the sea-level triple decodes in `Float` to a few millimetres, not to 0).
+ */
+private fun assertATerrainFloorSmoothsTheSea(fixture: TerrainFrameFixture) {
+    val seaLevel = fixture.renderTerrain(
+        LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.SEA_LEVEL, terrainFloorMetres = 0.0,
+    )
+    val dented = fixture.renderTerrain(LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.EASTERN_BASIN)
+    val smoothed = fixture.renderTerrain(
+        LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.EASTERN_BASIN, terrainFloorMetres = 0.0,
+    )
+    val seaLimbs = seaLevel.centreRowLimbColumns()
+    val dentedLimbs = dented.centreRowLimbColumns()
+    val smoothedLimbs = smoothed.centreRowLimbColumns()
+    println(
+        "RenG terrain frame readback: globe limb over an eastern basin; sea level=$seaLimbs " +
+            "unfloored=$dentedLimbs floored=$smoothedLimbs, floored frame differs from sea level over " +
+            "${smoothed.differenceFrom(seaLevel)} pixels",
+    )
+    assertTrue(
+        dentedLimbs.second - seaLimbs.second >= MINIMUM_LIMB_RISE_PIXELS,
+        "with no floor the basin must dent the eastern limb inward by at least $MINIMUM_LIMB_RISE_PIXELS " +
+            "pixels (sea level ${seaLimbs.second}, basin ${dentedLimbs.second}), or the floor below is " +
+            "measured against a basin that never drew",
+    )
+    assertTrue(
+        abs(dentedLimbs.first - seaLimbs.first) <= MAXIMUM_UNRAISED_LIMB_MOVEMENT_PIXELS,
+        "the basin is east only, so the western limb must not move; it moved " +
+            "${dentedLimbs.first - seaLimbs.first} pixels",
+    )
+    assertEquals(
+        seaLimbs,
+        smoothedLimbs,
+        "a floor of 0 must put both limbs over the basin exactly where the sea-level sphere's are",
+    )
+    assertTrue(
+        smoothed.differenceFrom(seaLevel) <= MAXIMUM_SUBDIVISION_DIFFERENCE_PIXELS,
+        "a floor of 0 must draw the basin as the sea-level frame within $MAXIMUM_SUBDIVISION_DIFFERENCE_PIXELS " +
+            "pixels; it differs over ${smoothed.differenceFrom(seaLevel)}, first at " +
+            "${smoothed.firstDifferenceFrom(seaLevel)}",
+    )
+}
+
+/**
+ * **A `GROUND_RELATIVE` sticker over a basin rides the floored surface.** Over a uniform basin a
+ * ground-relative zero must read back byte for byte as an absolute `0` once the floor is 0 -- the CPU
+ * surface clamps exactly as the shader does -- and as an absolute `BASIN_METRES * 500` with no floor,
+ * which is the control that keeps the first identity from being met by a lookup that ignores the
+ * DEM. The two ground-relative frames must differ.
+ */
+private fun assertAGroundRelativeStickerRidesTheFlooredSurface(fixture: TerrainFrameFixture) {
+    ProjectionMode.entries.forEach { mode ->
+        val camera = if (mode == ProjectionMode.MERCATOR) ANCHOR_CAMERA else LIMB_CAMERA
+        fun withSticker(altitudeMode: AltitudeMode, altitudeMetres: Double, floor: Double?): TerrainFrame =
+            fixture.renderTerrain(
+                camera, mode, DemRelief.BASIN,
+                stickers = listOf(anchorSticker(camera, altitudeMode, altitudeMetres)),
+                terrainFloorMetres = floor,
+            )
+        val flooredOnTheGround = withSticker(AltitudeMode.GROUND_RELATIVE, 0.0, floor = 0.0)
+        val flooredAtZero = withSticker(AltitudeMode.ABSOLUTE, 0.0, floor = 0.0)
+        val sunkenOnTheGround = withSticker(AltitudeMode.GROUND_RELATIVE, 0.0, floor = null)
+        val sunkenAtDepth = withSticker(AltitudeMode.ABSOLUTE, BASIN_METRES * TERRAIN_STYLE_EXAGGERATION, floor = null)
+        println(
+            "RenG terrain frame readback: $mode basin sticker floored paints " +
+                "${flooredOnTheGround.pixelsOf(TerrainInk.STICKER)} pixels, unfloored " +
+                "${sunkenOnTheGround.pixelsOf(TerrainInk.STICKER)}",
+        )
+        assertTrue(
+            sunkenOnTheGround.pixelsOf(TerrainInk.STICKER) >= MINIMUM_STICKER_PIXELS,
+            "$mode: the ground-relative sticker in the unfloored basin must draw",
+        )
+        assertEquals(
+            0,
+            sunkenOnTheGround.differenceFrom(sunkenAtDepth),
+            "$mode: with no floor a ground-relative zero over the basin must read back as an absolute " +
+                "${BASIN_METRES * TERRAIN_STYLE_EXAGGERATION}",
+        )
+        assertEquals(
+            0,
+            flooredOnTheGround.differenceFrom(flooredAtZero),
+            "$mode: with a floor of 0 a ground-relative zero over the basin must read back as an absolute 0",
+        )
+        assertTrue(
+            flooredOnTheGround.differenceFrom(sunkenOnTheGround) >= MINIMUM_STICKER_PIXELS,
+            "$mode: the floored and unfloored basin frames must differ",
+        )
+    }
+}
+
+/**
+ * A sea floor 1,000 metres down, the summit's mirror: Mapbox `(1, 95, 144)`, computed by the same
+ * CPython that wrote [DEM_BASIN_PNG].
+ */
+private const val BASIN_METRES: Double = -1_000.0
+
 private class TerrainFrameFixture(
     private val binding: GlBinding,
     private val transport: TerrainFrameTransport,
@@ -1496,9 +1624,13 @@ private class TerrainFrameFixture(
         stickers: List<Sticker> = emptyList(),
         geometries: List<Geometry> = emptyList(),
         terrainExaggeration: Double? = null,
+        terrainFloorMetres: Double? = null,
     ): TerrainFrame {
         transport.relief = relief
-        return render(terrainRenderer, terrainTarget, camera, mode, stickers, geometries, terrainExaggeration)
+        return render(
+            terrainRenderer, terrainTarget, camera, mode, stickers, geometries, terrainExaggeration,
+            terrainFloorMetres = terrainFloorMetres,
+        )
     }
 
     /**
@@ -1511,6 +1643,7 @@ private class TerrainFrameFixture(
         mode: ProjectionMode,
         relief: DemRelief,
         terrainExaggeration: Double?,
+        terrainFloorMetres: Double? = null,
     ): PreparationWork {
         transport.relief = relief
         val before = transport.requests
@@ -1518,6 +1651,7 @@ private class TerrainFrameFixture(
         render(
             terrainRenderer, terrainTarget, camera, mode,
             terrainExaggeration = terrainExaggeration,
+            terrainFloorMetres = terrainFloorMetres,
             onPrepared = { frame -> rasterised = (frame as RenGPreparedFrame).basemapTiles.size },
         )
         return PreparationWork(requests = transport.requests - before, rasterisedTiles = rasterised)
@@ -1562,6 +1696,7 @@ private class TerrainFrameFixture(
         stickers: List<Sticker> = emptyList(),
         geometries: List<Geometry> = emptyList(),
         terrainExaggeration: Double? = null,
+        terrainFloorMetres: Double? = null,
         onPrepared: (PreparedFrame) -> Unit = {},
     ): TerrainFrame {
         binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFramebuffer)
@@ -1583,6 +1718,7 @@ private class TerrainFrameFixture(
             stickers = stickers,
             geometries = geometries,
             terrainExaggeration = terrainExaggeration,
+            terrainFloorMetres = terrainFloorMetres,
         )
         val frame = runBlocking { renderer.prepare(plan) }
         onPrepared(frame)
@@ -2345,6 +2481,13 @@ internal val DEM_SEA_LEVEL_PNG: ByteArray = Base64.decode(
  * `internal` for [DEM_SEA_LEVEL_PNG]'s reason: `RendererLabelTerrainTest` needs a DEM that actually
  * displaces, and a second copy of a base64 blob is a second thing to regenerate.
  */
+/** 64 x 64 RGBA, every texel the Mapbox triple `(1, 95, 144)` -- [BASIN_METRES] -- from CPython's `zlib`. */
+internal val DEM_BASIN_PNG: ByteArray = Base64.decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAZElEQVR42u3QQREAAAQAMJKqpDE5nD1WYJHV81kIECBA" +
+        "gAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAAB" +
+        "9y0mMfHDUPxE7QAAAABJRU5ErkJggg==",
+)
+
 internal val DEM_SUMMIT_PNG: ByteArray = Base64.decode(
     "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAZUlEQVR42u3QQREAAAQAMPpncachOZw9VmCR1fNZCBAg" +
         "QIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAA" +
