@@ -53,6 +53,18 @@ public class FramePlan(
      * positional in shipped consumer code. Globe frames ignore it, as they ignore the configuration.
      */
     extendGroundPastPoles: Boolean? = null,
+    /**
+     * The light this frame is drawn under (ADR 0097), or `null` for the lighting every earlier
+     * release drew: an unlit ground, models under ADR 0026's fixed light, and terrain shading on its
+     * own relief path.
+     *
+     * **`null` is not a default light, it is the absence of one**, and RenG keeps it pixel-identical
+     * by drawing such a frame with exactly the programs it drew before this field existed. A
+     * [Lighting] lights the ground and every model; see its KDoc for the formula.
+     *
+     * Appended after [extendGroundPastPoles] for the ABI reason [backdrop] records.
+     */
+    lighting: Lighting? = null,
 ) {
     public val frameIndex: Long
     public val camera: Camera
@@ -81,6 +93,7 @@ public class FramePlan(
     public val bloom: Bloom?
     public val basemap: BasemapSelection?
     public val extendGroundPastPoles: Boolean?
+    public val lighting: Lighting?
 
     init {
         require(frameIndex >= 0L) { "frameIndex must be non-negative" }
@@ -102,6 +115,7 @@ public class FramePlan(
         this.bloom = bloom
         this.basemap = basemap
         this.extendGroundPastPoles = extendGroundPastPoles
+        this.lighting = lighting
     }
 
     override fun equals(other: Any?): Boolean =
@@ -117,7 +131,8 @@ public class FramePlan(
             backdrop == other.backdrop &&
             bloom == other.bloom &&
             basemap == other.basemap &&
-            extendGroundPastPoles == other.extendGroundPastPoles
+            extendGroundPastPoles == other.extendGroundPastPoles &&
+            lighting == other.lighting
 
     override fun hashCode(): Int {
         var result = frameIndex.hashCode()
@@ -132,6 +147,7 @@ public class FramePlan(
         result = 31 * result + bloom.hashCode()
         result = 31 * result + basemap.hashCode()
         result = 31 * result + extendGroundPastPoles.hashCode()
+        result = 31 * result + lighting.hashCode()
         return result
     }
 

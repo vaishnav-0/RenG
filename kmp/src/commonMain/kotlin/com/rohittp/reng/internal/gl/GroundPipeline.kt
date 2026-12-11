@@ -702,6 +702,8 @@ internal class TerrainGroundProgram(
     val elevationScaleUniformLocation: Int,
     val elevation: GroundElevationUniformLocations,
     val cap: GroundCapUniformLocations,
+    /** ADR 0097's per-frame lighting uniforms, present only in a lit twin's program. */
+    val lighting: GroundLightingUniformLocations? = null,
 )
 
 internal class GroundMixedProgram(
@@ -720,6 +722,8 @@ internal class GroundMixedProgram(
     val elevationScaleUniformLocation: Int = -1,
     val elevation: GroundElevationUniformLocations? = null,
     val cap: GroundCapUniformLocations,
+    /** ADR 0097's per-frame lighting uniforms, present only in a lit twin's program. */
+    val lighting: GroundLightingUniformLocations? = null,
 )
 
 /** Uniform locations shared by every flat, terrain, single-style, and mixed Mercator cap program. */
@@ -804,6 +808,18 @@ internal class GroundPipeline(
      * later tile of every later frame at that granularity reuses it, so a frame allocates nothing.
      */
     val grids: MutableMap<Int, GroundGrid> = mutableMapOf(),
+    /**
+     * Whether every program here is a lit twin (ADR 0097): built by [litGroundVertexSource] and
+     * [litGroundFragmentSource] from the unlit sources, and reading [lighting].
+     */
+    val lit: Boolean = false,
+    /** ADR 0097's per-frame lighting uniforms in [program], present exactly when [lit]. */
+    val lighting: GroundLightingUniformLocations? = null,
+    /**
+     * This pipeline's lit twin, compiled on the first lit frame by [ensureLitGroundPipeline] and
+     * sharing [grids] and [worldStrips] with it. Always `null` on a twin itself.
+     */
+    var litTwin: GroundPipeline? = null,
 )
 
 internal sealed interface GroundPipelineResult {
@@ -828,11 +844,102 @@ internal fun createGroundPipeline(
     cache: GlProgramCache,
     deriver: ResourceKeyDeriver = ResourceKeyDeriver(),
     terrainShading: Boolean = false,
+): GroundPipelineResult = buildGroundPipeline(
+    binding = binding,
+    dialect = dialect,
+    cache = cache,
+    deriver = deriver,
+    terrainShading = terrainShading,
+    lit = false,
+    grids = mutableMapOf(),
+    worldStrips = mutableMapOf(),
+)
+
+/**
+ * Compiles [pipeline]'s lit twin on the first frame that draws a lit Mercator ground (ADR 0097), or
+ * does nothing when it exists. A renderer that never draws a lit frame never compiles one, exactly as
+ * ADR 0086's mixed programs wait for the first blended frame.
+ */
+internal fun ensureLitGroundPipeline(
+    binding: GlBinding,
+    dialect: ShaderDialect,
+    cache: GlProgramCache,
+    pipeline: GroundPipeline,
+    deriver: ResourceKeyDeriver = ResourceKeyDeriver(),
+): FailureDescriptor? {
+    require(!pipeline.lit) { "a lit twin has no twin of its own" }
+    if (pipeline.litTwin != null) return null
+    return when (
+        val result = buildGroundPipeline(
+            binding = binding,
+            dialect = dialect,
+            cache = cache,
+            deriver = deriver,
+            terrainShading = pipeline.terrainShading,
+            lit = true,
+            grids = pipeline.grids,
+            worldStrips = pipeline.worldStrips,
+        )
+    ) {
+        is GroundPipelineResult.Created -> {
+            pipeline.litTwin = result.pipeline
+            null
+        }
+        is GroundPipelineResult.Failed -> result.failure
+    }
+}
+
+/**
+ * The flat Mercator program pair, unlit or as its ADR 0097 lit twin. The lit twin's geometric and
+ * diffuse normals are both the map's up: a flat ground has no relief to light.
+ */
+private fun mercatorGroundShaderPair(lit: Boolean): ShaderPair = if (lit) {
+    ShaderPair(
+        vertexSource = litGroundVertexSource(
+            GROUND_VERTEX_SOURCE,
+            geometricNormal = MERCATOR_GROUND_UP_GLSL,
+            lightNormal = MERCATOR_GROUND_UP_GLSL,
+        ),
+        fragmentSource = litGroundFragmentSource(MERCATOR_GROUND_FRAGMENT_SOURCE),
+    )
+} else {
+    GROUND_SHADER_PAIR
+}
+
+/**
+ * The displacing Mercator program pair. Unlit, it is the pair the renderer's terrain-shading choice
+ * has always picked. Lit (ADR 0097), the fragment stage is the **unshaded** one wrapped by the
+ * lighting, and the diffuse term reads the terrain normal when shading is on: the lighting replaces
+ * the relief-gain path for that frame rather than stacking a second light on it.
+ */
+private fun terrainGroundShaderPair(terrainShading: Boolean, lit: Boolean): ShaderPair = when {
+    lit -> ShaderPair(
+        vertexSource = litGroundVertexSource(
+            if (terrainShading) TERRAIN_SHADED_GROUND_VERTEX_SOURCE else TERRAIN_GROUND_VERTEX_SOURCE,
+            geometricNormal = MERCATOR_GROUND_UP_GLSL,
+            lightNormal = if (terrainShading) "rengGroundNormalEnu" else MERCATOR_GROUND_UP_GLSL,
+        ),
+        fragmentSource = litGroundFragmentSource(MERCATOR_GROUND_FRAGMENT_SOURCE),
+    )
+    terrainShading -> TERRAIN_SHADED_GROUND_SHADER_PAIR
+    else -> TERRAIN_GROUND_SHADER_PAIR
+}
+
+private fun buildGroundPipeline(
+    binding: GlBinding,
+    dialect: ShaderDialect,
+    cache: GlProgramCache,
+    deriver: ResourceKeyDeriver,
+    terrainShading: Boolean,
+    lit: Boolean,
+    grids: MutableMap<Int, GroundGrid>,
+    worldStrips: MutableMap<ResourceKey, GroundEdgeStrips>,
 ): GroundPipelineResult {
-    val key = deriver.internalPipeline(InternalPipelineRole.GROUND, GROUND_SHADER_PAIR).key
-    val vertexPlan = scanShaderProfile(GROUND_VERTEX_SOURCE)
+    val flatPair = mercatorGroundShaderPair(lit)
+    val key = deriver.internalPipeline(InternalPipelineRole.GROUND, flatPair).key
+    val vertexPlan = scanShaderProfile(flatPair.vertexSource)
         ?: return GroundPipelineResult.Failed(glOperationFailure(PipelineStage.GPU_RESOURCE, key))
-    val fragmentPlan = scanShaderProfile(MERCATOR_GROUND_FRAGMENT_SOURCE)
+    val fragmentPlan = scanShaderProfile(flatPair.fragmentSource)
         ?: return GroundPipelineResult.Failed(glOperationFailure(PipelineStage.GPU_RESOURCE, key))
 
     val program = when (
@@ -842,11 +949,11 @@ internal fun createGroundPipeline(
         is GlProgramResult.Failed -> return GroundPipelineResult.Failed(result.failure)
     }
 
-    val terrainPair = if (terrainShading) TERRAIN_SHADED_GROUND_SHADER_PAIR else TERRAIN_GROUND_SHADER_PAIR
+    val terrainPair = terrainGroundShaderPair(terrainShading, lit)
     val terrainKey = deriver.internalPipeline(InternalPipelineRole.TERRAIN_GROUND, terrainPair).key
     val terrainVertexPlan = scanShaderProfile(terrainPair.vertexSource)
         ?: return GroundPipelineResult.Failed(glOperationFailure(PipelineStage.GPU_RESOURCE, terrainKey))
-    val terrainFragmentPlan = if (terrainShading) {
+    val terrainFragmentPlan = if (terrainPair.fragmentSource != flatPair.fragmentSource) {
         scanShaderProfile(terrainPair.fragmentSource)
             ?: return GroundPipelineResult.Failed(glOperationFailure(PipelineStage.GPU_RESOURCE, terrainKey))
     } else {
@@ -910,8 +1017,13 @@ internal fun createGroundPipeline(
                 ),
                 elevation = resolveGroundElevationUniforms(binding, terrainProgram),
                 cap = resolveGroundCapUniforms(binding = binding, program = terrainProgram, mixed = false),
+                lighting = if (lit) resolveGroundLightingUniforms(binding, terrainProgram) else null,
             ),
             terrainShading = terrainShading,
+            grids = grids,
+            worldStrips = worldStrips,
+            lit = lit,
+            lighting = if (lit) resolveGroundLightingUniforms(binding, program) else null,
         ),
     )
 }
@@ -924,6 +1036,13 @@ internal fun deleteGroundPipeline(
 ) {
     deleteGroundGrids(binding, pipeline.grids)
     pipeline.worldStrips.clear()
+    deleteGroundPrograms(binding, cache, pipeline)
+    // The twin shares the grids and strips just released, so only its programs remain to delete.
+    pipeline.litTwin?.let { twin -> deleteGroundPrograms(binding, cache, twin) }
+    pipeline.litTwin = null
+}
+
+private fun deleteGroundPrograms(binding: GlBinding, cache: GlProgramCache, pipeline: GroundPipeline) {
     cache.remove(pipeline.key)?.let { binding.deleteProgram(it) }
     cache.remove(pipeline.terrain.key)?.let { binding.deleteProgram(it) }
     pipeline.mixed?.let { mixed -> cache.remove(mixed.key)?.let { binding.deleteProgram(it) } }
@@ -1045,17 +1164,28 @@ internal fun ensureGroundMixedPrograms(
     deriver: ResourceKeyDeriver = ResourceKeyDeriver(),
 ): FailureDescriptor? {
     if (pipeline.mixed != null && pipeline.terrainMixed != null) return null
-    val mixedPair = ShaderPair(
-        vertexSource = GROUND_MIXED_VERTEX_SOURCE,
-        fragmentSource = MERCATOR_GROUND_MIXED_FRAGMENT_SOURCE,
-    )
+    val mixedPair = if (pipeline.lit) {
+        ShaderPair(
+            vertexSource = litGroundVertexSource(
+                GROUND_MIXED_VERTEX_SOURCE,
+                geometricNormal = MERCATOR_GROUND_UP_GLSL,
+                lightNormal = MERCATOR_GROUND_UP_GLSL,
+            ),
+            fragmentSource = litGroundFragmentSource(MERCATOR_GROUND_MIXED_FRAGMENT_SOURCE),
+        )
+    } else {
+        ShaderPair(
+            vertexSource = GROUND_MIXED_VERTEX_SOURCE,
+            fragmentSource = MERCATOR_GROUND_MIXED_FRAGMENT_SOURCE,
+        )
+    }
     val mixedKey = deriver.internalPipeline(
         role = InternalPipelineRole.GROUND_MIXED,
         shaderPair = mixedPair,
     ).key
-    val vertexPlan = scanShaderProfile(GROUND_MIXED_VERTEX_SOURCE)
+    val vertexPlan = scanShaderProfile(mixedPair.vertexSource)
         ?: return glOperationFailure(PipelineStage.GPU_RESOURCE, mixedKey)
-    val mixedFragmentPlan = scanShaderProfile(MERCATOR_GROUND_MIXED_FRAGMENT_SOURCE)
+    val mixedFragmentPlan = scanShaderProfile(mixedPair.fragmentSource)
         ?: return glOperationFailure(PipelineStage.GPU_RESOURCE, mixedKey)
     if (pipeline.mixed == null) {
         val program = when (
@@ -1070,21 +1200,42 @@ internal fun ensureGroundMixedPrograms(
             is GlProgramResult.Linked -> result.program
             is GlProgramResult.Failed -> return result.failure
         }
-        pipeline.mixed = groundMixedProgram(binding = binding, key = mixedKey, program = program)
+        pipeline.mixed = groundMixedProgram(
+            binding = binding,
+            key = mixedKey,
+            program = program,
+            lit = pipeline.lit,
+        )
     }
 
-    val terrainMixedPair = ShaderPair(
-        vertexSource = if (pipeline.terrainShading) {
-            TERRAIN_SHADED_MIXED_GROUND_VERTEX_SOURCE
-        } else {
-            TERRAIN_MIXED_GROUND_VERTEX_SOURCE
-        },
-        fragmentSource = if (pipeline.terrainShading) {
-            MERCATOR_GROUND_SHADED_MIXED_FRAGMENT_SOURCE
-        } else {
-            MERCATOR_GROUND_MIXED_FRAGMENT_SOURCE
-        },
-    )
+    val terrainMixedPair = if (pipeline.lit) {
+        // The unshaded fragment stage wrapped by the lighting, on [terrainGroundShaderPair]'s terms.
+        ShaderPair(
+            vertexSource = litGroundVertexSource(
+                if (pipeline.terrainShading) {
+                    TERRAIN_SHADED_MIXED_GROUND_VERTEX_SOURCE
+                } else {
+                    TERRAIN_MIXED_GROUND_VERTEX_SOURCE
+                },
+                geometricNormal = MERCATOR_GROUND_UP_GLSL,
+                lightNormal = if (pipeline.terrainShading) "rengGroundNormalEnu" else MERCATOR_GROUND_UP_GLSL,
+            ),
+            fragmentSource = litGroundFragmentSource(MERCATOR_GROUND_MIXED_FRAGMENT_SOURCE),
+        )
+    } else {
+        ShaderPair(
+            vertexSource = if (pipeline.terrainShading) {
+                TERRAIN_SHADED_MIXED_GROUND_VERTEX_SOURCE
+            } else {
+                TERRAIN_MIXED_GROUND_VERTEX_SOURCE
+            },
+            fragmentSource = if (pipeline.terrainShading) {
+                MERCATOR_GROUND_SHADED_MIXED_FRAGMENT_SOURCE
+            } else {
+                MERCATOR_GROUND_MIXED_FRAGMENT_SOURCE
+            },
+        )
+    }
     val terrainMixedKey = deriver.internalPipeline(
         role = InternalPipelineRole.GROUND_MIXED,
         shaderPair = terrainMixedPair,
@@ -1111,6 +1262,7 @@ internal fun ensureGroundMixedPrograms(
             key = terrainMixedKey,
             program = program,
             terrain = true,
+            lit = pipeline.lit,
         )
     }
     return null
@@ -1121,6 +1273,7 @@ private fun groundMixedProgram(
     key: ResourceKey,
     program: Int,
     terrain: Boolean = false,
+    lit: Boolean = false,
 ): GroundMixedProgram = GroundMixedProgram(
     key = key,
     program = program,
@@ -1151,6 +1304,7 @@ private fun groundMixedProgram(
     },
     elevation = if (terrain) resolveGroundElevationUniforms(binding, program) else null,
     cap = resolveGroundCapUniforms(binding = binding, program = program, mixed = true),
+    lighting = if (lit) resolveGroundLightingUniforms(binding, program) else null,
 )
 
 private fun resolveGroundCapUniforms(
@@ -1375,10 +1529,14 @@ internal fun drawGround(
     cellsPerTileSide: Int = 1,
     elevation: MercatorGroundElevationFrame? = null,
     blend: GroundBlendFrame? = null,
+    lighting: GroundLightingFrame? = null,
 ) {
     if (tiles.isEmpty()) return
     require(tiles.all { tile -> (tile.blendTexture != null) == (blend != null) }) {
         "every tile in an ADR 0086 blended ground carries exactly one paired target texture"
+    }
+    require((lighting != null) == pipeline.lit) {
+        "a lit ground draws through the lit twin and an unlit one through the ordinary pipeline (ADR 0097)"
     }
 
     val grid = groundGrid(binding, pipeline.grids, cellsPerTileSide)
@@ -1423,6 +1581,9 @@ internal fun drawGround(
                     )
                 }
                 bindGroundCapSamplers(binding = binding, locations = mixedProgram.cap)
+                if (lighting != null) {
+                    bindGroundLightingFrame(binding, requireNotNull(mixedProgram.lighting), lighting)
+                }
                 bindGroundBlendMask(
                     binding = binding,
                     program = mixedProgram,
@@ -1449,6 +1610,9 @@ internal fun drawGround(
                     binding.uniform1i(pipeline.terrain.textureUniformLocation, GROUND_PRIMARY_TEXTURE_UNIT)
                 }
                 bindGroundCapSamplers(binding = binding, locations = pipeline.terrain.cap)
+                if (lighting != null) {
+                    bindGroundLightingFrame(binding, requireNotNull(pipeline.terrain.lighting), lighting)
+                }
                 if (pipeline.terrain.elevationScaleUniformLocation >= 0) {
                     binding.uniform1f(
                         pipeline.terrain.elevationScaleUniformLocation,
@@ -1466,6 +1630,9 @@ internal fun drawGround(
                     binding.uniform1i(pipeline.textureUniformLocation, GROUND_PRIMARY_TEXTURE_UNIT)
                 }
                 bindGroundCapSamplers(binding = binding, locations = pipeline.cap)
+                if (lighting != null) {
+                    bindGroundLightingFrame(binding, requireNotNull(pipeline.lighting), lighting)
+                }
             }
         }
 

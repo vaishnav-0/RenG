@@ -763,6 +763,151 @@ internal object GeometrySerializer : KSerializer<Geometry> {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Lighting (ADR 0097)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * One surrogate over both anchors, decided by which half is present, on [BackdropSurrogate]'s
+ * reasoning: a document carrying both a direction and a subsolar point, or neither, is rejected
+ * rather than guessed at.
+ */
+@Serializable
+@SerialName("LightAnchor")
+private class LightAnchorSurrogate(
+    @SerialName("direction") val direction: Vector3? = null,
+    @SerialName("subsolarLatitude") val subsolarLatitude: Double? = null,
+    @SerialName("subsolarLongitude") val subsolarLongitude: Double? = null,
+)
+
+internal object LightAnchorSerializer : KSerializer<LightAnchor> {
+    private val delegate = LightAnchorSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: LightAnchor) {
+        val surrogate = when (value) {
+            is LightAnchor.Camera -> LightAnchorSurrogate(direction = value.direction)
+            is LightAnchor.Sun -> LightAnchorSurrogate(
+                subsolarLatitude = value.subsolarLatitude,
+                subsolarLongitude = value.subsolarLongitude,
+            )
+        }
+        encoder.encodeSerializableValue(delegate, surrogate)
+    }
+    override fun deserialize(decoder: Decoder): LightAnchor {
+        val it = decoder.decodeSerializableValue(delegate)
+        val sun = it.subsolarLatitude != null || it.subsolarLongitude != null
+        require((it.direction != null) != sun) {
+            "a light anchor must carry exactly one of direction or a subsolar point"
+        }
+        if (it.direction != null) return LightAnchor.Camera(it.direction)
+        return LightAnchor.Sun(
+            subsolarLatitude = requireNotNull(it.subsolarLatitude) { "a sun needs subsolarLatitude" },
+            subsolarLongitude = requireNotNull(it.subsolarLongitude) { "a sun needs subsolarLongitude" },
+        )
+    }
+}
+
+@Serializable
+@SerialName("LimbDarkening")
+private class LimbDarkeningSurrogate(
+    @SerialName("strength") val strength: Float,
+    @SerialName("exponent") val exponent: Float = 1f,
+)
+
+internal object LimbDarkeningSerializer : KSerializer<LimbDarkening> {
+    private val delegate = LimbDarkeningSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: LimbDarkening) {
+        encoder.encodeSerializableValue(delegate, LimbDarkeningSurrogate(value.strength, value.exponent))
+    }
+    override fun deserialize(decoder: Decoder): LimbDarkening {
+        val it = decoder.decodeSerializableValue(delegate)
+        return LimbDarkening(it.strength, it.exponent)
+    }
+}
+
+@Serializable
+@SerialName("Rim")
+private class RimSurrogate(
+    @SerialName("red") val red: Float,
+    @SerialName("green") val green: Float,
+    @SerialName("blue") val blue: Float,
+    @SerialName("strength") val strength: Float = 1f,
+    @SerialName("exponent") val exponent: Float = 4f,
+)
+
+internal object RimSerializer : KSerializer<Rim> {
+    private val delegate = RimSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: Rim) {
+        encoder.encodeSerializableValue(
+            delegate,
+            RimSurrogate(value.red, value.green, value.blue, value.strength, value.exponent),
+        )
+    }
+    override fun deserialize(decoder: Decoder): Rim {
+        val it = decoder.decodeSerializableValue(delegate)
+        return Rim(it.red, it.green, it.blue, it.strength, it.exponent)
+    }
+}
+
+/**
+ * [Lighting.fadeZooms] travels as two optional numbers rather than as a range object, so a document
+ * reads `"fadeStartZoom": 5.0, "fadeEndZoom": 6.0`; one without the other is rejected.
+ */
+@Serializable
+@SerialName("Lighting")
+private class LightingSurrogate(
+    @SerialName("anchor") val anchor: LightAnchor,
+    @SerialName("ambient") val ambient: Float = Lighting.DEFAULT_AMBIENT,
+    @SerialName("diffuse") val diffuse: Float = Lighting.DEFAULT_DIFFUSE,
+    @SerialName("terminatorSoftness") val terminatorSoftness: Float = 0f,
+    @SerialName("limbDarkening") val limbDarkening: LimbDarkening? = null,
+    @SerialName("rim") val rim: Rim? = null,
+    @SerialName("fadeStartZoom") val fadeStartZoom: Double? = null,
+    @SerialName("fadeEndZoom") val fadeEndZoom: Double? = null,
+)
+
+internal object LightingSerializer : KSerializer<Lighting> {
+    private val delegate = LightingSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: Lighting) {
+        encoder.encodeSerializableValue(
+            delegate,
+            LightingSurrogate(
+                anchor = value.anchor,
+                ambient = value.ambient,
+                diffuse = value.diffuse,
+                terminatorSoftness = value.terminatorSoftness,
+                limbDarkening = value.limbDarkening,
+                rim = value.rim,
+                fadeStartZoom = value.fadeZooms?.start,
+                fadeEndZoom = value.fadeZooms?.endInclusive,
+            ),
+        )
+    }
+    override fun deserialize(decoder: Decoder): Lighting {
+        val it = decoder.decodeSerializableValue(delegate)
+        require((it.fadeStartZoom == null) == (it.fadeEndZoom == null)) {
+            "a lighting fade must carry both fadeStartZoom and fadeEndZoom, or neither"
+        }
+        val fade = if (it.fadeStartZoom != null && it.fadeEndZoom != null) {
+            it.fadeStartZoom..it.fadeEndZoom
+        } else {
+            null
+        }
+        return Lighting(
+            anchor = it.anchor,
+            ambient = it.ambient,
+            diffuse = it.diffuse,
+            terminatorSoftness = it.terminatorSoftness,
+            limbDarkening = it.limbDarkening,
+            rim = it.rim,
+            fadeZooms = fade,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // FramePlan
 // ---------------------------------------------------------------------------------------------
 
@@ -781,6 +926,7 @@ private class FramePlanSurrogate(
     @SerialName("bloom") val bloom: Bloom? = null,
     @SerialName("basemap") val basemap: BasemapSelection? = null,
     @SerialName("extendGroundPastPoles") val extendGroundPastPoles: Boolean? = null,
+    @SerialName("lighting") val lighting: Lighting? = null,
 )
 
 internal object FramePlanSerializer : KSerializer<FramePlan> {
@@ -802,6 +948,7 @@ internal object FramePlanSerializer : KSerializer<FramePlan> {
                 bloom = value.bloom,
                 basemap = value.basemap,
                 extendGroundPastPoles = value.extendGroundPastPoles,
+                lighting = value.lighting,
             ),
         )
     }
@@ -820,6 +967,7 @@ internal object FramePlanSerializer : KSerializer<FramePlan> {
             bloom = it.bloom,
             basemap = it.basemap,
             extendGroundPastPoles = it.extendGroundPastPoles,
+            lighting = it.lighting,
         )
     }
 }

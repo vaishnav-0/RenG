@@ -101,6 +101,8 @@ internal class RenGPreparedFrame(
     backdrop: PreparedBackdrop? = null,
     /** The frame's screen-space bloom parameters, or `null` when the pass is absent. */
     bloom: Bloom? = null,
+    /** The frame's `Lighting` (ADR 0097), or `null` for the unlit ground and ADR 0026's model light. */
+    lighting: Lighting? = null,
     /** The mask for the optional mixed ground draw. */
     basemapBlend: BasemapBlend? = null,
     /**
@@ -175,6 +177,7 @@ internal class RenGPreparedFrame(
     private var screenOrderSnapshot: List<DrawnThingReference> = ArrayList(screenOrder)
     private var backdropSnapshot: PreparedBackdrop? = backdrop
     private var bloomSnapshot: Bloom? = bloom
+    private var lightingSnapshot: Lighting? = lighting
     private var basemapBlendSnapshot: BasemapBlend? = basemapBlend
     private var terrainSnapshot: PreparedTerrain? = terrain
     private var groundSurfaceSnapshot: GroundSurface? = groundSurface
@@ -214,6 +217,7 @@ internal class RenGPreparedFrame(
     internal val screenOrder: List<DrawnThingReference> get() = ownershipLock.withLock { screenOrderSnapshot }
     internal val backdrop: PreparedBackdrop? get() = ownershipLock.withLock { backdropSnapshot }
     internal val bloom: Bloom? get() = ownershipLock.withLock { bloomSnapshot }
+    internal val lighting: Lighting? get() = ownershipLock.withLock { lightingSnapshot }
     internal val basemapBlend: BasemapBlend? get() = ownershipLock.withLock { basemapBlendSnapshot }
     internal val terrain: PreparedTerrain? get() = ownershipLock.withLock { terrainSnapshot }
     internal val groundSurface: GroundSurface? get() = ownershipLock.withLock { groundSurfaceSnapshot }
@@ -265,6 +269,7 @@ internal class RenGPreparedFrame(
         screenOrderSnapshot = emptyList()
         backdropSnapshot = null
         bloomSnapshot = null
+        lightingSnapshot = null
         basemapBlendSnapshot = null
         terrainSnapshot = null
         groundSurfaceSnapshot = null

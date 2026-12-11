@@ -479,6 +479,49 @@ internal fun tallBlockerGlb(): ByteArray = glb(
  */
 private val BLOCKER_FACTOR_JSON: String = BLOCKER_COLOUR.joinToString(", ") { (it / 255.0).toString() }
 
+/**
+ * ADR 0097's model fixture: two white, untextured, double-sided quads side by side in the local
+ * `z = 0` plane, the left one at `x` in `[-1, -0.1]` and the right one at `x` in `[0.1, 1]`, both
+ * spanning `y` in `[-1, 1]`.
+ *
+ * **Their normals do not match their geometry, deliberately.** The left quad's normals all point
+ * `normalize(-1, 0, 1)` and the right quad's `normalize(1, 0, 1)`: the shading normal is what a light
+ * reads, so a billboard placement -- whose local axes are the screen's -- gives two flat patches whose
+ * brightness is a direct readout of the light's horizontal direction in view space, with no
+ * rasterised slope or perspective in the way.
+ */
+internal fun facingQuadPairGlb(): ByteArray {
+    val inverseRootTwo = (1.0 / kotlin.math.sqrt(2.0)).toFloat()
+    return glb(
+        json = """
+        {"asset": {"version": "2.0"},
+         "buffers": [{"byteLength": 216}],
+         "bufferViews": [
+           {"buffer": 0, "byteOffset": 0, "byteLength": 96},
+           {"buffer": 0, "byteOffset": 96, "byteLength": 96},
+           {"buffer": 0, "byteOffset": 192, "byteLength": 24}],
+         "accessors": [
+           {"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3",
+            "min": [-1.0, -1.0, 0.0], "max": [1.0, 1.0, 0.0]},
+           {"bufferView": 1, "componentType": 5126, "count": 8, "type": "VEC3"},
+           {"bufferView": 2, "componentType": 5123, "count": 12, "type": "SCALAR"}],
+         "materials": [{"doubleSided": true, "pbrMetallicRoughness": {
+           "baseColorFactor": [1.0, 1.0, 1.0, 1.0]}}],
+         "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2,
+           "material": 0}]}],
+         "nodes": [{"mesh": 0}],
+         "scenes": [{"nodes": [0]}]}
+        """.trimIndent(),
+        binChunk = modelBin {
+            f32(-1f, -1f, 0f, -0.1f, -1f, 0f, -0.1f, 1f, 0f, -1f, 1f, 0f)
+            f32(0.1f, -1f, 0f, 1f, -1f, 0f, 1f, 1f, 0f, 0.1f, 1f, 0f)
+            repeat(4) { f32(-inverseRootTwo, 0f, inverseRootTwo) }
+            repeat(4) { f32(inverseRootTwo, 0f, inverseRootTwo) }
+            u16(0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7)
+        },
+    )
+}
+
 // ---- derived bounds ------------------------------------------------------------------------------
 
 private fun boundsOf(points: List<DoubleArray>): LocalBox = LocalBox(

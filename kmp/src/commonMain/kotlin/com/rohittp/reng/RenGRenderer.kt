@@ -105,6 +105,10 @@ import com.rohittp.reng.internal.gl.demDecodeCoefficients
 import com.rohittp.reng.internal.gl.drawFrame
 import com.rohittp.reng.internal.gl.ensureGlobeGroundMixedPrograms
 import com.rohittp.reng.internal.gl.ensureGroundMixedPrograms
+import com.rohittp.reng.internal.gl.ensureLitGlobeGroundPipeline
+import com.rohittp.reng.internal.gl.ensureLitGroundPipeline
+import com.rohittp.reng.internal.gl.resolveFrameLighting
+import com.rohittp.reng.internal.gl.FrameLighting
 import com.rohittp.reng.internal.gl.ensureExternalOesStickerProgram
 import com.rohittp.reng.internal.gl.jointMatricesForSkin
 import com.rohittp.reng.internal.gl.modelPrimitiveAllocationBytes
@@ -1366,6 +1370,7 @@ internal class RenGRenderer(
                 groundSelectedLod = planned.spatialPlan.lodObservation.selectedLod,
                 backdrop = preparedBackdrop,
                 bloom = plan.bloom,
+                lighting = plan.lighting,
                 basemapBlend = plan.basemap?.blend,
                 terrain = terrain,
                 groundSurface = groundSurface,
@@ -3344,20 +3349,49 @@ internal class RenGRenderer(
             }
         }
 
-        if (sceneGroundTiles.any { tile -> tile.blendTexture != null }) {
-            val mixedProgramFailure = when (resolvedCamera) {
-                is ResolvedMercatorCamera -> ensureGroundMixedPrograms(
+        // ADR 0097. Resolved against the plan's own zoom, which is what `fadeZooms` is written in.
+        // A frame whose ground is lit compiles its pipeline's lit twin on first use; an unlit frame,
+        // including one faded out entirely, never touches it.
+        val frameLighting = frame.lighting?.let { lighting ->
+            resolveFrameLighting(lighting, resolvedCamera, frame.camera.zoom)
+        }
+        val litGround = frameLighting?.ground != null && sceneGroundTiles.isNotEmpty()
+        if (litGround) {
+            val twinFailure = when (resolvedCamera) {
+                is ResolvedMercatorCamera -> ensureLitGroundPipeline(
                     binding = binding,
                     dialect = profile.dialect,
                     cache = programs,
                     pipeline = ground,
                     deriver = geometryKeyDeriver,
                 )
-                is ResolvedGlobeCamera -> ensureGlobeGroundMixedPrograms(
+                is ResolvedGlobeCamera -> ensureLitGlobeGroundPipeline(
                     binding = binding,
                     dialect = profile.dialect,
                     cache = programs,
                     pipeline = requireNotNull(globeGround),
+                    deriver = geometryKeyDeriver,
+                )
+            }
+            if (twinFailure != null) return twinFailure
+        }
+
+        if (sceneGroundTiles.any { tile -> tile.blendTexture != null }) {
+            val mixedProgramFailure = when (resolvedCamera) {
+                is ResolvedMercatorCamera -> ensureGroundMixedPrograms(
+                    binding = binding,
+                    dialect = profile.dialect,
+                    cache = programs,
+                    pipeline = if (litGround) requireNotNull(ground.litTwin) else ground,
+                    deriver = geometryKeyDeriver,
+                )
+                is ResolvedGlobeCamera -> ensureGlobeGroundMixedPrograms(
+                    binding = binding,
+                    dialect = profile.dialect,
+                    cache = programs,
+                    pipeline = requireNotNull(globeGround).let { globe ->
+                        if (litGround) requireNotNull(globe.litTwin) else globe
+                    },
                     deriver = geometryKeyDeriver,
                 )
             }
@@ -3378,6 +3412,8 @@ internal class RenGRenderer(
             bloomResources = resolvedBloomResources,
             surfaceFramebuffer = surface.framebuffer,
             surfaceDepthRenderbuffer = surface.depthRenderbuffer,
+            // A frame with no ground to light keeps its models' light and draws no lit twin.
+            lighting = if (litGround) frameLighting else frameLighting?.let { FrameLighting(null, it.model) },
         )
 
         return drawFrame(

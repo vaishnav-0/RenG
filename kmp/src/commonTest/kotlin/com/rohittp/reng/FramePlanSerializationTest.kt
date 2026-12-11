@@ -121,6 +121,15 @@ class FramePlanSerializationTest {
                     ),
                 ),
                 extendGroundPastPoles = false,
+                lighting = Lighting(
+                    anchor = LightAnchor.Camera(Vector3(0.55, 0.68, -0.45)),
+                    ambient = 0.3f,
+                    diffuse = 0.6f,
+                    terminatorSoftness = 0.25f,
+                    limbDarkening = LimbDarkening(strength = 0.4f, exponent = 0.75f),
+                    rim = Rim(red = 0.25f, green = 0.5f, blue = 1f, strength = 0.8f, exponent = 3f),
+                    fadeZooms = 4.5..6.0,
+                ),
             )
         }
 
@@ -166,6 +175,10 @@ class FramePlanSerializationTest {
             // FramePlan
             "frameIndex", "camera", "projectionMode", "drawBasemap", "drawLabels",
             "stickers", "models", "geometries", "bloom", "basemap", "extendGroundPastPoles",
+            "lighting",
+            // Lighting + LightAnchor.Camera + LimbDarkening + Rim (ADR 0097)
+            "anchor", "direction", "ambient", "diffuse", "terminatorSoftness", "limbDarkening", "rim",
+            "fadeStartZoom", "fadeEndZoom", "strength", "exponent", "red", "green", "blue",
             // Camera
             "latitude", "unwrappedLongitude", "zoom", "bearing", "pitch",
             // Placement
@@ -218,6 +231,11 @@ class FramePlanSerializationTest {
             "negative animation time" to valid.replace("\"timeSeconds\":1.5", "\"timeSeconds\":-1.5"),
             "bearing at a full turn" to valid.replace("\"bearing\":271.5", "\"bearing\":360.0"),
             "negative frame index" to valid.replace("\"frameIndex\":4294967296", "\"frameIndex\":-1"),
+            "a negative ambient" to valid.replace("\"ambient\":0.3", "\"ambient\":-0.3"),
+            "a fade that ends before it starts" to valid.replace("\"fadeEndZoom\":6.0", "\"fadeEndZoom\":4.0"),
+            "a fade with no end" to valid.replace(",\"fadeEndZoom\":6.0", ""),
+            "a camera light with no direction" to valid.replace("\"direction\":{\"x\":0.55,\"y\":0.68,\"z\":-0.45}", "\"direction\":{\"x\":0.0,\"y\":0.0,\"z\":0.0}"),
+            "limb darkening stronger than one" to valid.replace("\"strength\":0.4", "\"strength\":1.4"),
             "ground-relative altitude on a screen-anchored position" to
                 valid.replace("\"positionMode\":\"MAP\"", "\"positionMode\":\"SCREEN\""),
         )
@@ -237,6 +255,29 @@ class FramePlanSerializationTest {
         assertEquals(minimal, json.decodeFromString(FramePlan.serializer(), document))
         val keys = (json.parseToJsonElement(document) as JsonObject).keys
         assertEquals(setOf("frameIndex", "camera"), keys, "a minimal plan wrote more than it had to")
+    }
+
+    /** ADR 0097: a sun anchor and a bare lighting round-trip, and an older document means no lighting. */
+    @Test
+    fun aSunLightingRoundTripsAndADocumentWithoutLightingMeansNull() {
+        val camera = Camera(latitude = 0.0, unwrappedLongitude = 0.0, zoom = 0.0, bearing = 0.0, pitch = 0.0)
+        for (
+            lighting in listOf(
+                Lighting(anchor = LightAnchor.Sun(subsolarLatitude = -23.5, subsolarLongitude = 191.25)),
+                Lighting(anchor = LightAnchor.Camera(Vector3(0.0, 0.0, 1.0)), fadeZooms = 3.0..3.0),
+                null,
+            )
+        ) {
+            val plan = FramePlan(frameIndex = 0L, camera = camera, lighting = lighting)
+            val document = json.encodeToString(FramePlan.serializer(), plan)
+            assertEquals(plan, json.decodeFromString(FramePlan.serializer(), document))
+            assertEquals(lighting != null, "\"lighting\"" in document)
+        }
+        val both = """{"frameIndex":0,"camera":{"latitude":0.0,"unwrappedLongitude":0.0,"zoom":0.0,"bearing":0.0,"pitch":0.0},""" +
+            """"lighting":{"anchor":{"direction":{"x":1.0,"y":0.0,"z":0.0},"subsolarLatitude":0.0,"subsolarLongitude":0.0}}}"""
+        assertFailsWith<IllegalArgumentException>("an anchor naming both a direction and a sun decoded") {
+            json.decodeFromString(FramePlan.serializer(), both)
+        }
     }
 
     @Test

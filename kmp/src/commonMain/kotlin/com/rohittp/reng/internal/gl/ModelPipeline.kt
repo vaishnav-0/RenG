@@ -62,6 +62,19 @@ internal const val MODEL_LIGHT_DIRECTION_UNIFORM_NAME: String = "rengModelLightD
 internal const val MODEL_AMBIENT_UNIFORM_NAME: String = "rengModelAmbient"
 
 /**
+ * The directional term's weight (ADR 0097). Before a frame could carry a `Lighting` the shader wrote
+ * `1.0 - rengModelAmbient` in its place; ADR 0026's light now hands it that same difference, computed
+ * in `Float` as the shader computed it, so a frame without lighting shades exactly as before.
+ */
+internal const val MODEL_DIFFUSE_UNIFORM_NAME: String = "rengModelDiffuse"
+
+/**
+ * How far past the terminator the light wraps (ADR 0097): the Lambert term is
+ * `max((N.L + w) / (1 + w), 0)`, which is `max(N.L, 0)` to the bit at ADR 0026's `w = 0`.
+ */
+internal const val MODEL_TERMINATOR_SOFTNESS_UNIFORM_NAME: String = "rengModelTerminatorSoftness"
+
+/**
  * Whether the written alpha is forced to one (`1.0`) or is the material's own (`0.0`).
  *
  * **Not in the plan's uniform roster, and needed.** glTF states that `OPAQUE` ignores alpha entirely
@@ -172,6 +185,8 @@ internal fun modelShaderNames(): List<String> = listOf(
     MODEL_ALPHA_CUTOFF_UNIFORM_NAME,
     MODEL_LIGHT_DIRECTION_UNIFORM_NAME,
     MODEL_AMBIENT_UNIFORM_NAME,
+    MODEL_DIFFUSE_UNIFORM_NAME,
+    MODEL_TERMINATOR_SOFTNESS_UNIFORM_NAME,
     MODEL_FORCE_OPAQUE_UNIFORM_NAME,
     MODEL_VERTEX_COLOUR_PRESENT_UNIFORM_NAME,
     MODEL_JOINT_MATRICES_UNIFORM_NAME,
@@ -266,6 +281,8 @@ internal fun modelFragmentSource(variant: ModelShaderVariant): String = buildStr
     }
     append("uniform vec3 $MODEL_LIGHT_DIRECTION_UNIFORM_NAME;\n")
     append("uniform float $MODEL_AMBIENT_UNIFORM_NAME;\n")
+    append("uniform float $MODEL_DIFFUSE_UNIFORM_NAME;\n")
+    append("uniform float $MODEL_TERMINATOR_SOFTNESS_UNIFORM_NAME;\n")
     append("uniform float $MODEL_FORCE_OPAQUE_UNIFORM_NAME;\n")
     append("uniform float $MODEL_OPACITY_UNIFORM_NAME;\n")
     append("in vec2 $MODEL_UV_VARYING_NAME;\n")
@@ -295,13 +312,14 @@ internal fun modelFragmentSource(variant: ModelShaderVariant): String = buildStr
     append("    float rengModelNormalLength = length($MODEL_SHADING_NORMAL_VARYING_NAME);\n")
     append("    float rengModelLambert = rengModelNormalLength > 0.0\n")
     append(
-        "        ? max(dot($MODEL_SHADING_NORMAL_VARYING_NAME / rengModelNormalLength, " +
-            "$MODEL_LIGHT_DIRECTION_UNIFORM_NAME), 0.0)\n",
+        "        ? max((dot($MODEL_SHADING_NORMAL_VARYING_NAME / rengModelNormalLength, " +
+            "$MODEL_LIGHT_DIRECTION_UNIFORM_NAME) + $MODEL_TERMINATOR_SOFTNESS_UNIFORM_NAME) / " +
+            "(1.0 + $MODEL_TERMINATOR_SOFTNESS_UNIFORM_NAME), 0.0)\n",
     )
     append("        : 1.0;\n")
     append(
         "    float rengModelShade = $MODEL_AMBIENT_UNIFORM_NAME + " +
-            "(1.0 - $MODEL_AMBIENT_UNIFORM_NAME) * rengModelLambert;\n",
+            "$MODEL_DIFFUSE_UNIFORM_NAME * rengModelLambert;\n",
     )
     append(
         "    float rengModelAlpha = mix(rengModelBase.a, 1.0, $MODEL_FORCE_OPAQUE_UNIFORM_NAME) * " +
@@ -346,6 +364,8 @@ internal class ModelPipeline(
     val forceOpaqueLocation: Int,
     val vertexColourPresentLocation: Int,
     val opacityLocation: Int = -1,
+    val diffuseLocation: Int = -1,
+    val terminatorSoftnessLocation: Int = -1,
 )
 
 internal sealed interface ModelPipelineResult {
@@ -432,6 +452,11 @@ internal fun createModelPipeline(
             },
             lightDirectionLocation = binding.getUniformLocation(program, MODEL_LIGHT_DIRECTION_UNIFORM_NAME),
             ambientLocation = binding.getUniformLocation(program, MODEL_AMBIENT_UNIFORM_NAME),
+            diffuseLocation = binding.getUniformLocation(program, MODEL_DIFFUSE_UNIFORM_NAME),
+            terminatorSoftnessLocation = binding.getUniformLocation(
+                program,
+                MODEL_TERMINATOR_SOFTNESS_UNIFORM_NAME,
+            ),
             forceOpaqueLocation = binding.getUniformLocation(program, MODEL_FORCE_OPAQUE_UNIFORM_NAME),
             opacityLocation = binding.getUniformLocation(program, MODEL_OPACITY_UNIFORM_NAME),
             vertexColourPresentLocation = binding.getUniformLocation(
@@ -615,7 +640,9 @@ internal fun modelShaderVariantFor(
 }
 
 /**
- * Draws every primitive of [models] in two phases, lit by [lightDirectionCameraSpace].
+ * Draws every primitive of [models] in two phases, lit by [lightDirectionCameraSpace] with
+ * [ambient], [diffuse] and [terminatorSoftness] (ADR 0097). The three defaults are ADR 0026's light,
+ * which is what a frame without a `Lighting` passes; see [ModelLight].
  *
  * **Opaque first with depth writes on, then blended sorted back to front with writes off.** A mesh
  * has to occlude itself, which is why the model pass is the one map-regime pass that writes depth
@@ -649,6 +676,9 @@ internal fun drawModels(
     models: List<ResolvedModel>,
     lightDirectionCameraSpace: FloatArray,
     textureBindingObserver: ((unit: Int, texture: Int) -> Unit)? = null,
+    ambient: Float = SCENE_LIGHT_AMBIENT,
+    diffuse: Float = 1f - SCENE_LIGHT_AMBIENT,
+    terminatorSoftness: Float = 0f,
 ) {
     require(lightDirectionCameraSpace.size == 3) { "a light direction requires exactly three components" }
     val primitives = models.flatMap { it.primitives }
@@ -657,7 +687,12 @@ internal fun drawModels(
     val blended = primitives.filter { it.material.alphaMode == MODEL_ALPHA_MODE_BLEND || it.opacity < 1f }
     val opaque = primitives.filter { it.material.alphaMode != MODEL_ALPHA_MODE_BLEND && it.opacity >= 1f }
 
-    val state = ModelDrawState(binding, pipelines, lightDirectionCameraSpace, textureBindingObserver)
+    val state = ModelDrawState(
+        binding,
+        pipelines,
+        ModelLight(lightDirectionCameraSpace, ambient, diffuse, terminatorSoftness),
+        textureBindingObserver,
+    )
     binding.enable(GL_DEPTH_TEST)
     binding.frontFace(GL_CCW)
     binding.disable(GL_CULL_FACE)
@@ -687,7 +722,7 @@ internal fun drawModels(
 private class ModelDrawState(
     private val binding: GlBinding,
     private val pipelines: Map<ModelShaderVariant, ModelPipeline>,
-    private val lightDirectionCameraSpace: FloatArray,
+    private val light: ModelLight,
     private val textureBindingObserver: ((unit: Int, texture: Int) -> Unit)?,
 ) {
     private var currentProgram: Int = 0
@@ -761,13 +796,19 @@ private class ModelDrawState(
         if (pipeline.lightDirectionLocation >= 0) {
             binding.uniform3f(
                 pipeline.lightDirectionLocation,
-                lightDirectionCameraSpace[0],
-                lightDirectionCameraSpace[1],
-                lightDirectionCameraSpace[2],
+                light.directionCameraSpace[0],
+                light.directionCameraSpace[1],
+                light.directionCameraSpace[2],
             )
         }
         if (pipeline.ambientLocation >= 0) {
-            binding.uniform1f(pipeline.ambientLocation, SCENE_LIGHT_AMBIENT)
+            binding.uniform1f(pipeline.ambientLocation, light.ambient)
+        }
+        if (pipeline.diffuseLocation >= 0) {
+            binding.uniform1f(pipeline.diffuseLocation, light.diffuse)
+        }
+        if (pipeline.terminatorSoftnessLocation >= 0) {
+            binding.uniform1f(pipeline.terminatorSoftnessLocation, light.terminatorSoftness)
         }
     }
 

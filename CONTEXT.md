@@ -14,7 +14,7 @@ Its required non-negative `frameIndex` orders strict, history-aware preparation 
 `drawBasemap`, defaulting to true, may suppress ground for that frame, and `drawLabels`, also defaulting to
 true, may suppress **Map Label**s. The two are fully orthogonal: all four pairings are legal, including a
 frame that draws labels over no ground at all. An optional **Bloom** controls the screen-space light added
-by **Emissive** Geometry. Plan list inputs are snapshotted, and
+by **Emissive** Geometry, and an optional **Lighting** shades the ground and **Model**s. Plan list inputs are snapshotted, and
 every public list read returns a defensive copy whose platform mutation cannot change the plan, its equality,
 or its canonical identity.
 It is also a **document**: it and every type it reaches carry a serializer (ADR 0042), so a plan can be
@@ -449,6 +449,15 @@ level, scaled by its reach gain. Only the levels at and below the reach level ca
 emitter's halo without brightening the others'. Zero, the default, draws nothing extra.
 _Avoid_: Glow radius, spread, blur radius
 
+**Lighting**:
+The optional frame-wide light a **Frame Plan** may carry (ADR 0097): an anchor -- a **Camera** light, a
+view-space direction whose lit side stays put on screen however the camera moves, or a **Sun** at a subsolar
+latitude and longitude -- with ambient and diffuse weights, a terminator softness, optional limb darkening, an
+optional additive rim and an optional zoom range over which the ground's lighting fades to unlit. It shades the
+basemap ground on a globe and on a flat map alike, and replaces the fixed scene light for **Model**s; a frame
+without one keeps ADR 0026's light and an unlit ground. Stickers, Geometries and labels are never lit.
+_Avoid_: Scene light (that is ADR 0026's internal default), sun (unqualified), shading
+
 **Bloom**:
 The optional frame-wide screen-space spread and soft-shouldered composite of colour emitted by **Emissive**
 Geometry. Where the light is strong its halo takes the light's own hue on any ground, at the lightness
@@ -853,6 +862,7 @@ _Avoid_: Log message, arbitrary metadata, exception cause
 - A consumer may clear **Frame History** without freeing resources or invalidating prepared frames
 - One **Prepared Frame** draws into any number of **Render Target**s, and drawing does not consume it
 - One **Frame Plan** holds ordered lists of **Sticker**s, **Model**s, and **Geometry**s
+- One **Frame Plan** carries at most one **Lighting**
 - One **Frame Plan** carries at most one **Bloom**, and each **Geometry** independently may be **Emissive**
 - Each **Emissive** **Geometry** carries its own **Bloom Reach**
 - List order is frame content, and each repeated equal value is a distinct drawn thing

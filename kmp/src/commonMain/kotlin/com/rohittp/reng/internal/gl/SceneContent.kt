@@ -516,6 +516,13 @@ internal class SceneContent(
     private val bloomResources: BloomResources? = null,
     private val surfaceFramebuffer: Int? = null,
     private val surfaceDepthRenderbuffer: Int? = null,
+    /**
+     * This frame's resolved `Lighting` (ADR 0097), or `null` for a frame without one: the ground then
+     * draws through its ordinary programs and models under ADR 0026's light, exactly as before.
+     * When [FrameLighting.ground] is present, the ground draws through its pipeline's lit twin, which
+     * whoever assembles the scene has already compiled.
+     */
+    private val lighting: FrameLighting? = null,
 ) : GlFrameContent {
 
     /**
@@ -693,14 +700,20 @@ internal class SceneContent(
                     }
                     // ADR 0030: Model runs are the map-regime runs that test AND write depth because
                     // a mesh has to occlude itself. `drawModels` owns the whole run's depth state.
+                    // ADR 0097: a frame's Lighting replaces ADR 0026's light for its models; without
+                    // one, `adr0026ModelLight` is that light exactly.
+                    val modelLight = lighting?.model ?: adr0026ModelLight(camera)
                     drawModels(
                         binding = binding,
                         pipelines = modelPipelines,
                         models = resolvedModels,
-                        lightDirectionCameraSpace = sceneLightDirectionCameraSpace(camera),
+                        lightDirectionCameraSpace = modelLight.directionCameraSpace,
                         textureBindingObserver = consumerHistory?.let { history ->
                             { unit: Int, texture: Int -> history.recordTextureBinding(unit, texture) }
                         },
+                        ambient = modelLight.ambient,
+                        diffuse = modelLight.diffuse,
+                        terminatorSoftness = modelLight.terminatorSoftness,
                     )
                 }
 
@@ -1158,9 +1171,16 @@ internal class SceneContent(
                             (camera.worldSizeLogicalPixels / WORLD_CIRCUMFERENCE_METRES).toFloat(),
                     )
                 }
+                val groundLighting = lighting?.ground
                 drawGround(
                     binding = binding,
-                    pipeline = groundPipeline,
+                    pipeline = if (groundLighting == null) {
+                        groundPipeline
+                    } else {
+                        requireNotNull(groundPipeline.litTwin) {
+                            "a lit Mercator ground must be drawn with its compiled lit twin (ADR 0097)"
+                        }
+                    },
                     tiles = mercatorTiles(scene.groundTiles, camera),
                     // Mercator has no curvature claim on the granularity, so terrain's is the whole
                     // answer -- and `groundCellsPerTileSide` is still where it is spent, so the cap and
@@ -1168,12 +1188,21 @@ internal class SceneContent(
                     cellsPerTileSide = frameGroundCells,
                     elevation = elevation,
                     blend = blendFrame,
+                    lighting = groundLighting,
                 )
             }
 
             is ResolvedGlobeCamera -> {
-                val globePipeline = requireNotNull(globeGroundPipeline) {
+                val groundLighting = lighting?.ground
+                val unlitGlobePipeline = requireNotNull(globeGroundPipeline) {
                     "a globe frame carrying ground tiles must be drawn with the globe ground pipeline"
+                }
+                val globePipeline = if (groundLighting == null) {
+                    unlitGlobePipeline
+                } else {
+                    requireNotNull(unlitGlobePipeline.litTwin) {
+                        "a lit globe ground must be drawn with its compiled lit twin (ADR 0097)"
+                    }
                 }
                 val unitSphereToClip = composeGlobeGroundUnitSphereToClip(camera)
                 val elevation = dem?.let {
@@ -1204,6 +1233,7 @@ internal class SceneContent(
                     cellsPerTileSide = frameGroundCells,
                     elevation = elevation,
                     blend = blendFrame,
+                    lighting = groundLighting,
                 )
             }
         }

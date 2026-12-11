@@ -49,3 +49,7 @@ recording the constant here instead of in a shader comment.
 
 Stickers, geometries and the ground remain unlit. A geometry is painted by the consumer's own shader pair
 under ADR 0008, and lighting it would contradict that contract outright.
+
+**Amended by ADR 0097.** A frame may now carry a public `Lighting`, anchored to the camera or to a sun, that
+lights the ground and replaces this light for its models. This light remains the default: a frame without
+one draws exactly as this ADR describes.
