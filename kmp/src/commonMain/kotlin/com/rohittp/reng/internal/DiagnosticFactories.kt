@@ -282,7 +282,7 @@ internal fun requireAllowedFailureContext(
     diagnostic: Diagnostic?,
 ) {
     when (val rule = failureRule(code, stage)) {
-        null -> throw IllegalArgumentException("error code is not valid at this pipeline stage")
+        null -> throw IllegalArgumentException("error code $code is not valid at pipeline stage $stage")
         FailureRule.NoDiagnostic -> require(diagnostic == null) {
             "this failure does not carry a diagnostic"
         }
@@ -325,6 +325,12 @@ private val diagnosticFieldsByStage: Map<PipelineStage, Set<DiagnosticField>> = 
         DiagnosticField.BASEMAP_TILE_INSTANCES,
         DiagnosticField.SHADER_PAIR,
         DiagnosticField.STICKER_SHADER_FRAGMENT_SOURCE,
+        // ADR 0099: appended with the fields, and missing here until 2026-12-11 -- so a refused line
+        // point raised the Diagnostic constructor's IllegalArgumentException instead of a RenGException.
+        DiagnosticField.LINE_LATITUDE,
+        DiagnosticField.LINE_UNWRAPPED_LONGITUDE,
+        DiagnosticField.LINE_ALTITUDE,
+        DiagnosticField.LINE_FRAGMENT_SOURCE,
     ),
     PipelineStage.FRAME_PREPARATION to setOf(DiagnosticField.PREPARED_FRAME_CPU_BYTES),
     PipelineStage.RESOURCE_LOOKUP to setOf(DiagnosticField.RESOURCE),
@@ -440,6 +446,10 @@ private fun failureRule(code: RenGErrorCode, stage: PipelineStage): FailureRule?
                     DiagnosticField.GEOMETRY_ALTITUDE,
                     DiagnosticField.SHADER_PAIR,
                     DiagnosticField.STICKER_SHADER_FRAGMENT_SOURCE,
+                    DiagnosticField.LINE_LATITUDE,
+                    DiagnosticField.LINE_UNWRAPPED_LONGITUDE,
+                    DiagnosticField.LINE_ALTITUDE,
+                    DiagnosticField.LINE_FRAGMENT_SOURCE,
                 ),
                 diagnosticCodes = setOf(
                     DiagnosticCode.FAILURE_CONTEXT,

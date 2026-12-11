@@ -24,6 +24,7 @@ import com.rohittp.reng.internal.projection.ResolvedFrameCamera
 import com.rohittp.reng.internal.projection.ResolvedGlobeCamera
 import com.rohittp.reng.internal.projection.ResolvedMercatorCamera
 import com.rohittp.reng.internal.projection.WORLD_CIRCUMFERENCE_METRES
+import com.rohittp.reng.internal.projection.cameraRelativeLogicalPosition
 import com.rohittp.reng.internal.projection.globeCameraRelativePosition
 import com.rohittp.reng.internal.projection.physicalPixelGlobeRay
 import com.rohittp.reng.internal.projection.projectMercator
@@ -88,6 +89,9 @@ internal fun runLine3DReadbackSuite(
         case("a metre width is thinner far than near and never below its minimum") { assertMetreWidth(fixture) }
         case("a lifted globe arc peaks where predicted, past the limb") { assertGlobeArcPeak(fixture) }
         case("a line behind the globe is hidden") { assertHiddenBehindTheGlobe(fixture) }
+        case("a great circle over the pole draws on a globe and is refused under Mercator") {
+            assertPolarGreatCircle(fixture)
+        }
         case("a line through the near plane draws no stray triangles") { assertNearPlane(fixture) }
         case("a model in front hides the line") { assertModelOccludes(fixture) }
         case("a line that draws nothing leaves every other pixel unchanged") { assertNoStateLeaks(fixture) }
@@ -307,6 +311,45 @@ private fun assertHiddenBehindTheGlobe(fixture: LineFixture) {
 }
 
 /**
+ * ADR 0099's amendment: a globe carries a line past Mercator's latitude limit. A great circle up the
+ * prime meridian, over the north pole and down the antimeridian draws through the pole -- the pixel the
+ * pole projects to is the line's -- and on beyond it; the identical plan under Mercator is refused as a
+ * [RenGException] naming `line.latitude`, where before the fix both projections refused it, and refused
+ * it with an `IllegalArgumentException` from the diagnostic's own constructor.
+ */
+private fun assertPolarGreatCircle(fixture: LineFixture) {
+    val camera = POLAR_CAMERA
+    val points = (0..16).map { Vector3(50.0 + 2.5 * it, 0.0, 0.0) } +
+        (1..16).map { Vector3(90.0 - 2.5 * it, 180.0, 0.0) }
+    val line = Line3D(points, RED_FRAGMENT, LineWidth.Pixels(5.0))
+    fun plan(mode: ProjectionMode) = FramePlan(
+        fixture.nextFrameIndex(), camera, mode, drawBasemap = false, drawLabels = false, lines = listOf(line),
+    )
+    val frame = fixture.render(plan(ProjectionMode.GLOBE))
+    val globe = fixture.resolveGlobe(camera)
+    val pole = fixture.projectGlobeFixed(globe, DoubleVector3(0.0, 0.0, globe.radiusLogicalPixels))
+    val beyond = fixture.projectWithDepth(camera, Vector3(75.0, 180.0, 0.0), globe = true)
+    val before = fixture.projectWithDepth(camera, Vector3(75.0, 0.0, 0.0), globe = true)
+    val drawn = frame.count(RED)
+    println("RenG line readback: polar great circle draws $drawn px; pole predicted at (${pole.first}, ${pole.second})")
+    listOf("the pole" to pole, "75N on the antimeridian" to (beyond.first to beyond.second),
+        "75N on the prime meridian" to (before.first to before.second)).forEach { (name, at) ->
+        val column = at.first.toInt()
+        val row = at.second.toInt()
+        assertTrue(column in 0 until LINE_READBACK_PIXELS && row in 0 until LINE_READBACK_PIXELS, "$name must be on screen")
+        assertTrue(frame.pixel(column, row).near(RED), "$name at ($column, $row) reads ${frame.pixel(column, row).describe()}")
+    }
+    assertTrue(drawn > 400, "the arc must draw along its length, drew $drawn")
+
+    val refused = kotlin.test.assertFailsWith<RenGException> { fixture.render(plan(ProjectionMode.MERCATOR)) }
+    assertEquals(RenGErrorCode.INVALID_VALUE, refused.code)
+    assertEquals("line.latitude", refused.diagnostics.single().fieldName)
+}
+
+/** Looking at latitude 60 at zoom 0, so the pole and the arc fifteen degrees beyond it are both in the frame. */
+private val POLAR_CAMERA: Camera = Camera(60.0, 0.0, 0.0, 0.0, 0.0)
+
+/**
  * A meridian from behind a pitched camera to in front of it: the visible part is a stripe down the centre
  * column reaching the bottom edge, and no pixel outside that stripe is drawn.
  */
@@ -469,11 +512,21 @@ private class LineFixture(
         return x to y
     }
 
+    /** A globe-fixed position in physical pixels, for a point no geographic entry point carries. */
+    fun projectGlobeFixed(globe: ResolvedGlobeCamera, globeFixed: DoubleVector3): Pair<Double, Double> {
+        val clip = transform(globe.viewProjection, cameraRelativeLogicalPosition(globe, globeFixed))
+        return (clip[0] / clip[3] + 1.0) / 2.0 * LINE_READBACK_PIXELS to (1.0 - clip[1] / clip[3]) / 2.0 * LINE_READBACK_PIXELS
+    }
+
     /** [project] and the point's clip `w`, under the frame's own projection mode for [camera]. */
-    fun projectWithDepth(camera: Camera, point: Vector3): Triple<Double, Double, Double> {
+    fun projectWithDepth(
+        camera: Camera,
+        point: Vector3,
+        globe: Boolean = camera === GLOBE_CAMERA,
+    ): Triple<Double, Double, Double> {
         val resolved: ResolvedFrameCamera
         val position: DoubleVector3
-        if (camera === GLOBE_CAMERA) {
+        if (globe) {
             val globe = resolveGlobe(camera)
             resolved = globe
             position = globeCameraRelativePosition(globe, GeographicPosition(point.x, point.y, point.z))

@@ -112,3 +112,32 @@ point, plus the drape lift, wherever the frame draws terrain.
 A line of `n` points after subdivision is `6(n-1) + 3(n-2)` vertices, plus 48 with round caps, at 76
 bytes a vertex, rebuilt and uploaded every frame: a 64-point arc is 564 vertices, about 43 KB. The CPU work
 per point is one projection, one horizon test and one chord length, all `Double`.
+
+## Amendment, 2026-12-11 -- a globe carries a line to the poles, and a refused point is a diagnostic
+
+**A globe frame accepts a `Line3D` point at any latitude in `[-90, 90]`.** The check this ADR first wrote ran
+"the same check" in both modes -- Mercator's, latitude limited to ±85.0511° -- so a great circle over a pole,
+an ordinary route on a sphere, was refused on the one projection that can draw it, and a consumer had to clamp
+it. Now `checkLines` takes the frame's mode: under Mercator every point still meets a Geometry corner's rules;
+on a globe a point within Mercator's limit meets exactly those rules too, so nothing a globe frame accepted is
+judged differently, and a point past the limit meets the same world-copy bound on its longitude and finiteness
+on its altitude, under the same line fields. `lineMesh` gives such a point its globe direction from its
+latitude directly (`(cos φ cos λ, cos φ sin λ, sin φ)`, its longitude read as the Mercator path reads it), where
+the isometric latitude the Mercator path starts from is unbounded; at the pole the direction is the same
+whatever longitude names it. A `GROUND_RELATIVE` polar point reads the ground at Mercator's limit, the row a
+globe's polar cap carries its DEM from (ADR 0094). The globe subdivision is unchanged: a segment through the
+pole is a great-circle slerp like any other.
+
+**A refused point is a `RenGException`.** The four `line.*` diagnostic fields were appended to
+`DiagnosticField` but never admitted at `FRAME_PLANNING`, so building the failure's own diagnostic threw the
+`Diagnostic` constructor's `IllegalArgumentException` -- "fieldName is not valid at this pipeline stage",
+naming neither -- instead of the `INVALID_VALUE` at `FRAME_PLANNING` this ADR promised. All four are now
+allowlisted at that stage and in that failure's rule, and the constructor's message names the field and the
+stage it refused (the allowlist check before it, which must never echo a caller's string, still does not); the
+failure-rule message names its code and stage the same way. No other emitted field/stage pair shared the gap.
+
+`Line3DReadbackSuite` gains a case: on a globe looking at latitude 60, a great circle up the prime meridian,
+over the north pole and down the antimeridian draws through the pixel the pole projects to and on beyond it
+(710 pixels on both Apple rasterisers), and the identical plan under Mercator fails with `INVALID_VALUE` naming
+`line.latitude`. `LineMeshTest` and `FramePlanningCoreTest` cover the same at the mesh and the planning
+boundary, and `DiagnosticsAndFailuresTest`'s table grows by the four line shapes.

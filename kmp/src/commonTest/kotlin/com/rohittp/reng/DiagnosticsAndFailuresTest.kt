@@ -120,10 +120,11 @@ class DiagnosticsAndFailuresTest {
         // the prepared-frame aggregate CPU ceiling added one FRAME_PREPARATION limit shape, then
         // 107 until a tile evicted before its draw got RESOURCE_UNAVAILABLE's four DRAW identities.
         // 110 since ADR 0081 retired IDENTITY_COLLISION at FRAME_PLANNING; 111 since the per-frame
-        // consumer pipeline limit's RESOURCE_LIMIT_EXCEEDED at FRAME_PLANNING names SHADER_PAIR.
-        assertEquals(111, allowedFailureCases.size)
+        // consumer pipeline limit's RESOURCE_LIMIT_EXCEEDED at FRAME_PLANNING names SHADER_PAIR; 115
+        // since ADR 0099's four line fields were allowlisted for INVALID_VALUE at FRAME_PLANNING.
+        assertEquals(115, allowedFailureCases.size)
         assertEquals(33, allowedFailureCases.count { !it.hasDiagnostic })
-        assertEquals(78, allowedFailureCases.count { it.hasDiagnostic })
+        assertEquals(82, allowedFailureCases.count { it.hasDiagnostic })
         assertEquals(RenGErrorCode.entries.toSet(), allowedFailureCases.map { it.code }.toSet())
 
         allowedFailureCases.forEach(::assertFailureTableOutcome)
@@ -799,6 +800,10 @@ class DiagnosticsAndFailuresTest {
                 DiagnosticField.GEOMETRY_ALTITUDE,
                 DiagnosticField.BASEMAP_TILE_INSTANCES,
                 DiagnosticField.SHADER_PAIR,
+                DiagnosticField.LINE_LATITUDE,
+                DiagnosticField.LINE_UNWRAPPED_LONGITUDE,
+                DiagnosticField.LINE_ALTITUDE,
+                DiagnosticField.LINE_FRAGMENT_SOURCE,
             ),
             PipelineStage.FRAME_PREPARATION to setOf(DiagnosticField.PREPARED_FRAME_CPU_BYTES),
             PipelineStage.RESOURCE_LOOKUP to setOf(DiagnosticField.RESOURCE),
@@ -891,6 +896,11 @@ class DiagnosticsAndFailuresTest {
                     DiagnosticField.GEOMETRY_UNWRAPPED_LONGITUDE,
                     DiagnosticField.GEOMETRY_ALTITUDE,
                     DiagnosticField.SHADER_PAIR,
+                    // ADR 0099's line fields, which a refused line point or program carries.
+                    DiagnosticField.LINE_LATITUDE,
+                    DiagnosticField.LINE_UNWRAPPED_LONGITUDE,
+                    DiagnosticField.LINE_ALTITUDE,
+                    DiagnosticField.LINE_FRAGMENT_SOURCE,
                 ).map { failureContext(RenGErrorCode.INVALID_VALUE, PipelineStage.FRAME_PLANNING, it) },
             )
             addAll(

@@ -18,6 +18,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -111,6 +112,37 @@ class LineMeshTest {
         assertTrue(horizonClearance(onSphere(0.0, -1.0), eye, radius) < -500.0, "the antipode is hidden")
         assertTrue(horizonClearance(onSphere(1.0, 0.0, 1.5 * radius), eye, radius) > 0.0, "a high point beside the planet is visible")
         assertTrue(horizonClearance(onSphere(0.6, -0.8), eye, radius) < 0.0, "a far-side point is hidden")
+    }
+
+    /**
+     * ADR 0099's amendment: a globe carries a point past Mercator's latitude limit, up to the pole, and a
+     * great circle over the pole goes through it; a Mercator frame still refuses it, under the line's own
+     * latitude field.
+     */
+    @Test
+    fun aGlobeCarriesAPolarPointAndMercatorRefusesIt() {
+        val overThePole = Line3D(listOf(Vector3(80.0, 0.0, 0.0), Vector3(90.0, 0.0, 0.0), Vector3(80.0, 180.0, 0.0)), source)
+        val onTheGlobe = mesh(overThePole, globe(Camera(60.0, 0.0, 2.0, 0.0, 0.0)))
+        assertTrue(onTheGlobe.vertexCount > 0)
+        onTheGlobe.vertices.forEach { assertTrue(it.isFinite(), "every vertex component of a polar line is finite") }
+
+        val refused = lineMesh(overThePole, mercator(Camera(60.0, 0.0, 2.0, 0.0, 0.0)))
+        val failure = assertIs<SpatialOutcome.Failure>(refused)
+        assertEquals("line.latitude", failure.failure.diagnostic?.fieldName)
+    }
+
+    /** The pole is one point whatever longitude names it: a polar point's direction ignores its longitude. */
+    @Test
+    fun aPolarPointsLongitudeDoesNotMoveIt() {
+        val camera = globe(Camera(70.0, 0.0, 2.0, 0.0, 0.0))
+        val viaZero = mesh(Line3D(listOf(Vector3(80.0, 0.0, 0.0), Vector3(90.0, 0.0, 0.0)), source), camera)
+        val viaNinety = mesh(Line3D(listOf(Vector3(80.0, 0.0, 0.0), Vector3(90.0, 90.0, 0.0)), source), camera)
+        assertEquals(viaZero.vertexCount, viaNinety.vertexCount)
+        for (index in viaZero.vertices.indices) {
+            val zero = viaZero.vertices[index]
+            val ninety = viaNinety.vertices[index]
+            assertTrue(abs(zero - ninety) <= 1e-3f, "component $index: $zero against $ninety")
+        }
     }
 
     @Test

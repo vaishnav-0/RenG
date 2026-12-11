@@ -119,7 +119,7 @@ internal fun planGlobeSpatial(
     // ADR 0087, for the reason the Mercator planner gives. Under a globe no program has ground, so
     // nothing reads a rectangle's corners.
     checkStickerShaderSources(plan, shaderProfileMemo)?.let { return it }
-    checkLines(plan, shaderProfileMemo)?.let { return it }
+    checkLines(plan, shaderProfileMemo, globe = true)?.let { return it }
 
     return SpatialOutcome.Success(
         FrameSpatialPlan(

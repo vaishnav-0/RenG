@@ -13,6 +13,8 @@ import com.rohittp.reng.internal.failure.FailureDescriptor
 import com.rohittp.reng.internal.failureContextDiagnostic
 import com.rohittp.reng.internal.projection.ClosedMercatorFootprint
 import com.rohittp.reng.internal.projection.GeographicPosition
+import com.rohittp.reng.internal.projection.isBeyondMercatorLatitude
+import com.rohittp.reng.internal.projection.validateGlobePolarLinePosition
 import com.rohittp.reng.internal.projection.validateMercatorLinePosition
 import com.rohittp.reng.internal.projection.ResolvedMercatorCamera
 import com.rohittp.reng.internal.projection.clippedPhysicalPixelFootprint
@@ -197,15 +199,26 @@ internal fun checkStickerShaderSources(plan: FramePlan, shaderProfileMemo: Shade
 }
 
 /**
- * ADR 0099: every `Line3D` point is a position both projections can carry -- the Mercator latitude limit
- * and world-copy bounds a Geometry corner meets, under the line's own diagnostic fields -- and every
- * line program is a Shader Profile without `#extension`, for a sticker program's reason. Both modes run
- * the same check, so a line fails identically under either, and fails here rather than at draw.
+ * ADR 0099: every `Line3D` point is a position the frame's projection can carry -- under Mercator, the
+ * latitude limit and world-copy bounds a Geometry corner meets, under the line's own diagnostic fields;
+ * on a [globe], the same except that a latitude past Mercator's limit is carried up to the poles (ADR
+ * 0099's 2026-12-11 amendment), because a sphere has none and a great circle over a pole is an ordinary
+ * route -- and every line program is a Shader Profile without `#extension`, for a sticker program's
+ * reason. A line fails here rather than at draw.
  */
-internal fun checkLines(plan: FramePlan, shaderProfileMemo: ShaderProfileMemo): SpatialOutcome.Failure? {
+internal fun checkLines(
+    plan: FramePlan,
+    shaderProfileMemo: ShaderProfileMemo,
+    globe: Boolean = false,
+): SpatialOutcome.Failure? {
     for (line in plan.linesForCore()) {
         for (point in line.pointsForCore()) {
-            val outcome = validateMercatorLinePosition(GeographicPosition(point.x, point.y, point.z))
+            val position = GeographicPosition(point.x, point.y, point.z)
+            if (globe && isBeyondMercatorLatitude(point.x)) {
+                validateGlobePolarLinePosition(position)?.let { return it }
+                continue
+            }
+            val outcome = validateMercatorLinePosition(position)
             if (outcome is SpatialOutcome.Failure) return outcome
         }
         val source = line.fragmentSource

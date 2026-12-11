@@ -79,6 +79,30 @@ internal fun validateMercatorGeometryPosition(position: GeographicPosition): Spa
 internal fun validateMercatorLinePosition(position: GeographicPosition): SpatialOutcome<MercatorPosition> =
     validateMercatorPosition(position, MercatorPositionFields.Line)
 
+/**
+ * One `Line3D` point **on a globe frame** whose latitude lies past Mercator's limit (ADR 0099, amended):
+ * a sphere has no latitude limit, so up to the poles themselves it is carried, under the same fields
+ * and the same world-copy bound on its longitude that [validateMercatorLinePosition] applies. `null`
+ * when it is carried. Every point within Mercator's limit is still checked by
+ * [validateMercatorLinePosition], so no point a globe frame accepted before is judged differently.
+ */
+internal fun validateGlobePolarLinePosition(position: GeographicPosition): SpatialOutcome.Failure? {
+    if (!position.latitude.isFinite() || position.latitude < -90.0 || position.latitude > 90.0) {
+        return invalidMercatorValue(DiagnosticField.LINE_LATITUDE)
+    }
+    if (!position.unwrappedLongitude.isFinite()) return invalidMercatorValue(DiagnosticField.LINE_UNWRAPPED_LONGITUDE)
+    val copyIndex = mercatorCopyIndex(position.unwrappedLongitude)
+    if (copyIndex < MINIMUM_MERCATOR_COPY_INDEX || copyIndex > MAXIMUM_MERCATOR_COPY_INDEX) {
+        return invalidMercatorValue(DiagnosticField.LINE_UNWRAPPED_LONGITUDE)
+    }
+    if (!position.altitudeMetres.isFinite()) return invalidMercatorValue(DiagnosticField.LINE_ALTITUDE)
+    return null
+}
+
+/** Whether [latitude] lies past Mercator's limit, where only a globe frame carries a `Line3D` point. */
+internal fun isBeyondMercatorLatitude(latitude: Double): Boolean =
+    latitude < -MERCATOR_MAXIMUM_LATITUDE_DEGREES || latitude > MERCATOR_MAXIMUM_LATITUDE_DEGREES
+
 internal fun wgs84LocalFrame(position: GeographicPosition): Wgs84LocalFrame {
     val latitudeRadians = position.latitude.degreesToRadians()
     val longitudeRadians = canonicalWgs84LongitudeDegrees(position.unwrappedLongitude).degreesToRadians()

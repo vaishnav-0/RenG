@@ -19,11 +19,15 @@ import com.rohittp.reng.internal.projection.WORLD_CIRCUMFERENCE_METRES
 import com.rohittp.reng.internal.projection.cameraRelativeLogicalPosition
 import com.rohittp.reng.internal.projection.globeMetresToLogicalPixels
 import com.rohittp.reng.internal.projection.unitSphereDirection
+import com.rohittp.reng.internal.projection.MERCATOR_MAXIMUM_LATITUDE_DEGREES
+import com.rohittp.reng.internal.projection.isBeyondMercatorLatitude
+import com.rohittp.reng.internal.projection.validateGlobePolarLinePosition
 import com.rohittp.reng.internal.projection.validateMercatorLinePosition
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -129,20 +133,39 @@ internal fun lineMesh(
     }
     val totalLength = cumulative.last()
 
-    // Resolved altitude and validated Mercator position for each declared point.
+    // Resolved altitude and validated Mercator position for each declared point. On a globe a point
+    // past Mercator's latitude limit (ADR 0099's amendment) has no Mercator `y`: it keeps its longitude's
+    // `x`, is marked polar, and takes its direction from its latitude directly below.
+    val globe = camera is ResolvedGlobeCamera
     val altitudes = DoubleArray(declared.size)
     val mercatorX = DoubleArray(declared.size)
     val mercatorY = DoubleArray(declared.size)
+    val polar = BooleanArray(declared.size)
     for (index in declared.indices) {
         val point = declared[index]
+        polar[index] = globe && isBeyondMercatorLatitude(point.x)
         var altitude = point.z
         if (line.altitudeMode == AltitudeMode.GROUND_RELATIVE && ground != null) {
-            ground.elevationMetres(point.x, point.y)?.let { altitude += it + GROUND_DRAPE_LIFT_METRES }
+            // A polar point reads the ground at Mercator's limit, which is the row a globe's polar cap
+            // carries its DEM from (ADR 0094); everything else reads where it is, as before.
+            val groundLatitude = if (polar[index]) {
+                point.x.coerceIn(-MERCATOR_MAXIMUM_LATITUDE_DEGREES, MERCATOR_MAXIMUM_LATITUDE_DEGREES)
+            } else {
+                point.x
+            }
+            ground.elevationMetres(groundLatitude, point.y)?.let { altitude += it + GROUND_DRAPE_LIFT_METRES }
         }
-        val outcome = validateMercatorLinePosition(GeographicPosition(point.x, point.y, altitude))
+        val position = GeographicPosition(point.x, point.y, altitude)
+        altitudes[index] = altitude
+        if (polar[index]) {
+            validateGlobePolarLinePosition(position)?.let { return it }
+            mercatorX[index] = (point.y + 180.0) / 360.0
+            mercatorY[index] = Double.NaN
+            continue
+        }
+        val outcome = validateMercatorLinePosition(position)
         if (outcome is SpatialOutcome.Failure) return outcome
         val mercator = (outcome as SpatialOutcome.Success).value
-        altitudes[index] = altitude
         mercatorX[index] = mercator.x
         mercatorY[index] = mercator.y
     }
@@ -181,7 +204,13 @@ internal fun lineMesh(
                     worldWidth = metres * metresToLogical,
                 )
             }
-            val directions = declared.indices.map { unitSphereDirection(mercatorX[it], mercatorY[it]) }
+            val directions = declared.indices.map {
+                if (polar[it]) {
+                    polarUnitDirection(declared[it].x, mercatorX[it])
+                } else {
+                    unitSphereDirection(mercatorX[it], mercatorY[it])
+                }
+            }
             for (index in declared.indices) {
                 if (index > 0) {
                     val from = directions[index - 1]
@@ -279,6 +308,23 @@ internal fun horizonClearance(position: DoubleVector3, eye: DoubleVector3, radiu
 }
 
 /** A point on the sphere of the WGS84 equatorial radius plus [altitude], centred on the planet, in metres. */
+/**
+ * The unit direction of a point at [latitudeDegrees] on [unitSphereDirection]'s axes, with its longitude
+ * taken from [mercatorX] exactly as that function takes it. For a point past Mercator's limit, where the
+ * isometric latitude [unitSphereDirection] starts from is unbounded; at the poles themselves it is
+ * `(0, 0, +-1)` whatever the longitude.
+ */
+private fun polarUnitDirection(latitudeDegrees: Double, mercatorX: Double): DoubleVector3 {
+    val latitudeRadians = latitudeDegrees * PI / 180.0
+    val longitudeRadians = PI * (2.0 * (mercatorX - floor(mercatorX)) - 1.0)
+    val cosineLatitude = cos(latitudeRadians)
+    return DoubleVector3(
+        x = cosineLatitude * cos(longitudeRadians),
+        y = cosineLatitude * sin(longitudeRadians),
+        z = sin(latitudeRadians),
+    )
+}
+
 private fun sphereCentredPosition(latitude: Double, longitude: Double, altitude: Double): DoubleVector3 {
     val phi = latitude * PI / 180.0
     val lambda = longitude * PI / 180.0

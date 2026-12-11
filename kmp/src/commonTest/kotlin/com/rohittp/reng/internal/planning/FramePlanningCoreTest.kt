@@ -7,6 +7,7 @@ import com.rohittp.reng.DiagnosticCode
 import com.rohittp.reng.DiagnosticSeverity
 import com.rohittp.reng.FramePlan
 import com.rohittp.reng.Geometry
+import com.rohittp.reng.Line3D
 import com.rohittp.reng.Model
 import com.rohittp.reng.OutputPixelSize
 import com.rohittp.reng.PipelineStage
@@ -121,6 +122,35 @@ class FramePlanningCoreTest {
         assertTrue(
             assertNotNull(globeSuccess.planned.spatialPlan.tileSelection).instances.isNotEmpty(),
             "a GLOBE plan with a style configured must select tiles to draw",
+        )
+    }
+
+    /**
+     * ADR 0099's amendment, at the planning boundary: a globe plans a line over the pole, and Mercator
+     * refuses the same line as a [FramePlanningOutcome.Failure] naming `line.latitude`. Before the line
+     * fields were allowlisted at `FRAME_PLANNING`, building that failure's diagnostic threw an
+     * `IllegalArgumentException` ("fieldName is not valid at this pipeline stage") instead.
+     */
+    @Test
+    fun aGlobePlansALineOverThePoleAndMercatorRefusesItUnderTheLinesField() {
+        val planningCore = planningCore(RecordingPrivateKeyResolver())
+        val overThePole = Line3D(
+            points = listOf(Vector3(70.0, 0.0, 0.0), Vector3(90.0, 0.0, 0.0), Vector3(70.0, 180.0, 0.0)),
+            fragmentSource = "#version 300 es\nprecision highp float;\nout vec4 c;\nvoid main() { c = vec4(1.0); }\n",
+        )
+        fun plan(mode: ProjectionMode) = FramePlan(
+            frameIndex = 1L,
+            camera = Camera(60.0, 0.0, 2.0, 0.0, 0.0),
+            projectionMode = mode,
+            drawBasemap = false,
+            drawLabels = false,
+            lines = listOf(overThePole),
+        )
+        assertIs<FramePlanningOutcome.Success>(planningCore.plan(request(plan = plan(ProjectionMode.GLOBE))))
+        assertFailure(
+            planningCore.plan(request(plan = plan(ProjectionMode.MERCATOR))),
+            RenGErrorCode.INVALID_VALUE,
+            "line.latitude",
         )
     }
 

@@ -102,8 +102,10 @@ public data class Diagnostic internal constructor(
         require(fieldName == null || isAllowedDiagnosticFieldName(fieldName)) {
             "fieldName is not allowlisted"
         }
+        // The name is interpolated only here, after the allowlist check above has proven it is one of
+        // RenG's own wire names; the line above must never echo a caller's string.
         require(fieldName == null || isAllowedDiagnosticFieldStage(fieldName, stage)) {
-            "fieldName is not valid at this pipeline stage"
+            "fieldName $fieldName is not valid at pipeline stage $stage"
         }
         require(resourceClass == resourceKey?.resourceClass) {
             "resource class requires its established resource key"
