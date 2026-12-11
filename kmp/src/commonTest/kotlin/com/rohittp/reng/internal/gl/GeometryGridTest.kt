@@ -1,5 +1,6 @@
 package com.rohittp.reng.internal.gl
 
+import com.rohittp.reng.AltitudeMode
 import com.rohittp.reng.Camera
 import com.rohittp.reng.Geometry
 import com.rohittp.reng.OutputPixelSize
@@ -306,6 +307,39 @@ class GeometryGridTest {
             raised.triangleCount > 0,
             "raised by an earth radius it clears the limb and must still draw",
         )
+    }
+
+    /**
+     * **A drape's ceiling widens the band the same way a declared altitude does (ADR 0099).** Terrain
+     * exaggerated forty-fold stands hundreds of kilometres tall at a globe zoom, so a draped cell just
+     * past the surface limb can be lifted into view by the ground beneath it. The same geometry
+     * beyond the limb is culled with a drape whose ceiling is zero, and kept once the drape says it can
+     * rise an earth radius -- which is the declared-altitude case above, reached through the drape.
+     */
+    @Test
+    fun aDrapesCeilingRelaxesTheFootprintLikeADeclaredAltitude() {
+        val camera = globeCamera(zoom = 0.0, latitude = 0.0, longitude = 0.0)
+        val beyondTheLimb = Geometry(
+            topLeft = Vector3(0.5, 84.5, 0.0),
+            bottomRight = Vector3(-0.5, 85.5, 0.0),
+            shaderPair = minimalGeometryShaderPair(),
+            altitudeMode = AltitudeMode.GROUND_RELATIVE,
+        )
+        fun drapeRisingTo(ceiling: Double) = object : GroundDrape {
+            override fun altitudeMetresAt(mercatorX: Double, mercatorY: Double): Double = ceiling
+            override val ceilingMetres: Double = ceiling
+        }
+
+        val noCeiling = (
+            geometryGrid(beyondTheLimb, camera, cellsPerSide = 2, drape = { _, _ -> 0.0 }) as SpatialOutcome.Success
+            ).value
+        val raised = (
+            geometryGrid(beyondTheLimb, camera, cellsPerSide = 2, drape = drapeRisingTo(WGS84_SEMI_MAJOR_AXIS_METRES))
+                as SpatialOutcome.Success
+            ).value
+
+        assertEquals(0, noCeiling.triangleCount, "a drape that cannot rise leaves the cell behind the limb")
+        assertTrue(raised.triangleCount > 0, "a drape that can rise an earth radius must keep the cell")
     }
 
     // --- failure parity ---------------------------------------------------------------------------

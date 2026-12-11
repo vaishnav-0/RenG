@@ -363,8 +363,8 @@ public final class com/rohittp/reng/ExternalTextureTarget : java/lang/Enum {
 
 public final class com/rohittp/reng/FramePlan {
 	public static final field Companion Lcom/rohittp/reng/FramePlan$Companion;
-	public fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;Lcom/rohittp/reng/WaterTreatment;)V
-	public synthetic fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;Lcom/rohittp/reng/WaterTreatment;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;Lcom/rohittp/reng/WaterTreatment;Ljava/lang/Double;)V
+	public synthetic fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;Lcom/rohittp/reng/WaterTreatment;Ljava/lang/Double;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBackdrop ()Lcom/rohittp/reng/Backdrop;
 	public final fun getBasemap ()Lcom/rohittp/reng/BasemapSelection;
@@ -379,6 +379,7 @@ public final class com/rohittp/reng/FramePlan {
 	public final fun getModels ()Ljava/util/List;
 	public final fun getProjectionMode ()Lcom/rohittp/reng/ProjectionMode;
 	public final fun getStickers ()Ljava/util/List;
+	public final fun getTerrainExaggeration ()Ljava/lang/Double;
 	public final fun getWater ()Lcom/rohittp/reng/WaterTreatment;
 	public fun hashCode ()I
 }

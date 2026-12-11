@@ -18,13 +18,18 @@ import com.rohittp.reng.internal.gl.RenderContextProbe
 import com.rohittp.reng.internal.gl.ShaderDialect
 import com.rohittp.reng.internal.planning.SpatialOutcome
 import com.rohittp.reng.internal.projection.ResolvedGlobeCamera
+import com.rohittp.reng.internal.projection.WGS84_SEMI_MAJOR_AXIS_METRES
 import com.rohittp.reng.internal.projection.resolveGlobeCamera
 import kotlin.io.encoding.Base64
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.sqrt
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * **Cycle E-terrain task 12's gate: a terrain frame drawn through the *public* API, read back off a
@@ -238,6 +243,18 @@ internal fun runTerrainFrameReadbackSuite(
         failures.run("no terrain leaves ground-relative content alone") {
             assertWithoutTerrainAGroundRelativeAltitudeIsAbsolute(fixture)
         }
+        failures.run("a frame's exaggeration replaces the style's") {
+            assertAFrameExaggerationReplacesTheStyles(fixture)
+        }
+        failures.run("doubling the exaggeration doubles the limb's rise") {
+            assertDoublingTheExaggerationDoublesTheLimbsRise(fixture)
+        }
+        failures.run("a ground-relative sticker rides the frame's exaggeration") {
+            assertAGroundRelativeStickerRidesTheFrameExaggeration(fixture)
+        }
+        failures.run("changing the exaggeration prepares nothing new") {
+            assertChangingTheExaggerationPreparesNothingNew(fixture)
+        }
     } finally {
         fineRenderer.close()
         plainRenderer.close()
@@ -278,7 +295,7 @@ private class CollectedTerrainFrameFailures {
     }
 }
 
-private const val TERRAIN_FRAME_CASE_COUNT: Int = 9
+private const val TERRAIN_FRAME_CASE_COUNT: Int = 13
 
 // ---- case 1: the seam ---------------------------------------------------------------------------
 
@@ -1202,6 +1219,263 @@ private val DRAPE_SHADER_PAIR: ShaderPair = ShaderPair(
         "}\n",
 )
 
+// ---- cases 10 to 13: a frame's own exaggeration (ADR 0099) --------------------------------------
+
+/**
+ * **A frame's exaggeration replaces the style's everywhere, and `null` is the style's.**
+ *
+ * The fine renderer's style says `1.5` and the terrain renderer's says `500`, and the two styles
+ * differ in nothing else ([FINE_TERRAIN_STYLE_JSON]). So a fine frame overriding to `500` must read
+ * back **byte for byte** as the terrain frame with no override -- the displaced ground, its
+ * silhouette and a `GROUND_RELATIVE` sticker riding it, in both projections. Any consumer still
+ * reading the style's value (the ground's uniform, the CPU surface the sticker rides) leaves the
+ * fine frame at 1.5x and fails it by tens of thousands of pixels; the control asserts exactly that
+ * gap, so the identity cannot be met by two frames in which nothing displaces.
+ *
+ * The terrain renderer overriding to its own style's value must also be the frame without an
+ * override, which is the `null`-means-the-style half.
+ */
+private fun assertAFrameExaggerationReplacesTheStyles(fixture: TerrainFrameFixture) {
+    ProjectionMode.entries.forEach { mode ->
+        val camera = if (mode == ProjectionMode.MERCATOR) ANCHOR_CAMERA else LIMB_CAMERA
+        val stickers = listOf(anchorSticker(camera, AltitudeMode.GROUND_RELATIVE, 0.0))
+        val styleValue = fixture.renderTerrain(camera, mode, DemRelief.EASTERN_HALF, stickers = stickers)
+        val sameOverride = fixture.renderTerrain(
+            camera, mode, DemRelief.EASTERN_HALF, stickers = stickers,
+            terrainExaggeration = TERRAIN_STYLE_EXAGGERATION,
+        )
+        val fineStyle = fixture.renderFine(camera, mode, DemRelief.EASTERN_HALF, stickers = stickers)
+        val fineOverridden = fixture.renderFine(
+            camera, mode, DemRelief.EASTERN_HALF, stickers = stickers,
+            terrainExaggeration = TERRAIN_STYLE_EXAGGERATION,
+        )
+        val control = fineStyle.differenceFrom(styleValue)
+        println(
+            "RenG terrain frame readback: $mode exaggeration override; the 1.5 style differs from the " +
+                "500 style over $control pixels, and over ${fineOverridden.differenceFrom(styleValue)} " +
+                "once the frame overrides it to 500",
+        )
+        assertTrue(
+            control >= MINIMUM_OVERRIDE_CONTROL_PIXELS,
+            "$mode: the 1.5 and 500 styles must draw visibly different frames, or the identity below " +
+                "is met by frames in which nothing displaces; they differ over $control pixels",
+        )
+        assertTrue(
+            fineOverridden.pixelsOf(TerrainInk.STICKER) >= MINIMUM_STICKER_PIXELS,
+            "$mode: the ground-relative sticker must draw in the overridden frame",
+        )
+        assertEquals(
+            0,
+            fineOverridden.differenceFrom(styleValue),
+            "$mode: a frame over the 1.5 style overriding its exaggeration to 500 must draw exactly what " +
+                "the 500 style draws without one; first difference at " +
+                "${fineOverridden.firstDifferenceFrom(styleValue)}",
+        )
+        assertEquals(
+            0,
+            sameOverride.differenceFrom(styleValue),
+            "$mode: overriding to the style's own exaggeration must change nothing",
+        )
+    }
+}
+
+/**
+ * **Doubling the exaggeration doubles the relief: the globe's limb, predicted in `Double`.**
+ *
+ * At [LIMB_CAMERA] (pitch 0) the sphere is centred on the view axis, so a sphere of radius `r` seen
+ * from distance `D` has a silhouette `f * r / sqrt(D^2 - r^2)` pixels from the frame centre, where
+ * `f` is the projection's focal length in pixels. A uniform DEM at [SUMMIT_METRES] exaggerated by
+ * `e` stands at `r = R * (1 + SUMMIT_METRES * e / a)` -- the globe's radial scale is `1 / a` a metre
+ * ([com.rohittp.reng.internal.gl.GlobeGroundElevationFrame]) -- so each override's limb column is
+ * predicted from the resolved camera alone and compared with the drawn one. Overrides 250, 500 and
+ * 1,000 on the 500 style: two of them are not the style's value, so a build that ignored the
+ * override would draw the 500 limb three times.
+ *
+ * **`0` flattens the ground and keeps the terrain**: the frame overriding to 0 over the summit DEM
+ * must draw exactly what the same override draws over the sea-level DEM -- the DEM's content no
+ * longer matters. Not the sea-level DEM at the style's 500: Mapbox's sea-level triple decodes in
+ * `Float` to a few millimetres rather than to zero, which 500 times over moves one limb pixel
+ * (measured on `Apple M2 Pro`), so that comparison carries case 3's flat-DEM budget instead.
+ */
+private fun assertDoublingTheExaggerationDoublesTheLimbsRise(fixture: TerrainFrameFixture) {
+    val camera = fixture.globeCamera(LIMB_CAMERA)
+    val eye = camera.eyeGlobeFixed
+    val distance = sqrt(eye.dot(eye))
+    val focalPixels = camera.projectionMatrix[0, 0] * TERRAIN_FRAME_READBACK_PIXELS / 2.0
+    fun predictedClearedColumns(exaggeration: Double): Double {
+        val radius = camera.radiusLogicalPixels * (1.0 + SUMMIT_METRES * exaggeration / WGS84_SEMI_MAJOR_AXIS_METRES)
+        val silhouette = focalPixels * radius / sqrt(distance * distance - radius * radius)
+        // Cleared pixels before the first whose centre the silhouette covers.
+        return ceil(TERRAIN_FRAME_READBACK_PIXELS / 2.0 - silhouette - 0.5)
+    }
+
+    val seaLevel = fixture.renderTerrain(LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.SEA_LEVEL)
+    val flatSeaLevel = fixture.renderTerrain(
+        LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.SEA_LEVEL, terrainExaggeration = 0.0,
+    )
+    val flattened = fixture.renderTerrain(
+        LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.SUMMIT, terrainExaggeration = 0.0,
+    )
+    assertEquals(
+        0,
+        flattened.differenceFrom(flatSeaLevel),
+        "an exaggeration of 0 must flatten the summit DEM to exactly the sea-level DEM's frame; " +
+            "first difference at ${flattened.firstDifferenceFrom(flatSeaLevel)}",
+    )
+    assertTrue(
+        flattened.differenceFrom(seaLevel) <= MAXIMUM_SUBDIVISION_DIFFERENCE_PIXELS,
+        "an exaggeration of 0 must draw the sea-level DEM's frame within case 3's budget; it differs " +
+            "over ${flattened.differenceFrom(seaLevel)} pixels",
+    )
+
+    val limbs = LIMB_EXAGGERATIONS.associateWith { exaggeration ->
+        val frame = fixture.renderTerrain(
+            LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.SUMMIT, terrainExaggeration = exaggeration,
+        )
+        assertTrue(frame.cornersAreCleared(), "the ${exaggeration}x globe must leave its corners cleared")
+        frame.centreRowLimbColumns()
+    } + (0.0 to flattened.centreRowLimbColumns())
+    val predicted = limbs.keys.associateWith { predictedClearedColumns(it) }
+    println(
+        "RenG terrain frame readback: globe limb by exaggeration, drawn (west, east) against predicted: " +
+            limbs.keys.sorted().joinToString { "${it}x=${limbs.getValue(it)}/${predicted.getValue(it)}" },
+    )
+    limbs.forEach { (exaggeration, columns) ->
+        val expected = predicted.getValue(exaggeration)
+        listOf("western" to columns.first, "eastern" to columns.second).forEach { (side, drawn) ->
+            assertTrue(
+                abs(drawn - expected) <= MAXIMUM_LIMB_PREDICTION_ERROR_PIXELS,
+                "at exaggeration $exaggeration the $side limb is $drawn cleared pixels from the frame's " +
+                    "edge where a Double ray cast puts it at $expected (budget " +
+                    "$MAXIMUM_LIMB_PREDICTION_ERROR_PIXELS)",
+            )
+        }
+    }
+    val flatColumn = limbs.getValue(0.0).first
+    val rise = LIMB_EXAGGERATIONS.associateWith { flatColumn - limbs.getValue(it).first }
+    val single = rise.getValue(TERRAIN_STYLE_EXAGGERATION)
+    val doubled = rise.getValue(2.0 * TERRAIN_STYLE_EXAGGERATION)
+    val halved = rise.getValue(0.5 * TERRAIN_STYLE_EXAGGERATION)
+    assertTrue(
+        single >= MINIMUM_LIMB_RISE_PIXELS && doubled > single && single > halved,
+        "the limb's rise must grow with the exaggeration; it rose $halved, $single and $doubled pixels " +
+            "at ${LIMB_EXAGGERATIONS.sorted()}",
+    )
+    val predictedDoubling =
+        (predicted.getValue(0.0) - predicted.getValue(2.0 * TERRAIN_STYLE_EXAGGERATION)) /
+            (predicted.getValue(0.0) - predicted.getValue(TERRAIN_STYLE_EXAGGERATION))
+    val drawnDoubling = doubled.toDouble() / single.toDouble()
+    assertTrue(
+        abs(drawnDoubling - predictedDoubling) <= MAXIMUM_DOUBLING_RATIO_ERROR,
+        "doubling the exaggeration multiplied the limb's rise by $drawnDoubling where the Double " +
+            "prediction is $predictedDoubling",
+    )
+}
+
+/**
+ * **A `GROUND_RELATIVE` sticker rides the frame's exaggeration, not the style's.**
+ *
+ * Case 5's identity at an override of 250 over the 500 style: a ground-relative zero must read back
+ * byte for byte as an absolute `SUMMIT_METRES * 250`. The sticker at the style's height,
+ * `SUMMIT_METRES * 500`, is the frame a build that rode the style's surface would draw, and it must
+ * differ -- by a sticker's worth of pixels under Mercator's pitched camera, and by whatever occlusion
+ * changes under the globe's pitch-0 camera, where a screen-scaled sticker raised along the view axis
+ * does not move (132 pixels measured on `Apple M2 Pro`); an absolute zero stays buried, which is what keeps the identity from being met by a
+ * sticker that never drew.
+ */
+private fun assertAGroundRelativeStickerRidesTheFrameExaggeration(fixture: TerrainFrameFixture) {
+    val exaggeration = 0.5 * TERRAIN_STYLE_EXAGGERATION
+    ProjectionMode.entries.forEach { mode ->
+        val camera = if (mode == ProjectionMode.MERCATOR) ANCHOR_CAMERA else LIMB_CAMERA
+        fun withSticker(altitudeMode: AltitudeMode, altitudeMetres: Double): TerrainFrame =
+            fixture.renderTerrain(
+                camera, mode, DemRelief.SUMMIT,
+                stickers = listOf(anchorSticker(camera, altitudeMode, altitudeMetres)),
+                terrainExaggeration = exaggeration,
+            )
+        val onTheGround = withSticker(AltitudeMode.GROUND_RELATIVE, 0.0)
+        val atTheFramesHeight = withSticker(AltitudeMode.ABSOLUTE, SUMMIT_METRES * exaggeration)
+        val atTheStylesHeight = withSticker(AltitudeMode.ABSOLUTE, DRAWN_SUMMIT_METRES)
+        val atSeaLevel = withSticker(AltitudeMode.ABSOLUTE, 0.0)
+        println(
+            "RenG terrain frame readback: $mode sticker at override $exaggeration paints " +
+                "${onTheGround.pixelsOf(TerrainInk.STICKER)} pixels; it differs from the style-height " +
+                "sticker over ${onTheGround.differenceFrom(atTheStylesHeight)} pixels",
+        )
+        assertTrue(
+            onTheGround.pixelsOf(TerrainInk.STICKER) >= MINIMUM_STICKER_PIXELS,
+            "$mode: the ground-relative sticker must draw",
+        )
+        assertTrue(
+            atSeaLevel.pixelsOf(TerrainInk.STICKER) <= MAXIMUM_BURIED_STICKER_PIXELS,
+            "$mode: a sticker at absolute zero must stay buried under the overridden terrain",
+        )
+        assertEquals(
+            0,
+            onTheGround.differenceFrom(atTheFramesHeight),
+            "$mode: a ground-relative zero under an exaggeration of $exaggeration must read back as an " +
+                "absolute ${SUMMIT_METRES * exaggeration}",
+        )
+        val styleFloor = if (mode == ProjectionMode.MERCATOR) MINIMUM_STICKER_PIXELS else 1
+        assertTrue(
+            onTheGround.differenceFrom(atTheStylesHeight) >= styleFloor,
+            "$mode: the ground-relative sticker drew where the style's exaggeration would put it",
+        )
+    }
+}
+
+/**
+ * **Changing the exaggeration between frames prepares nothing a repeated frame would not.**
+ *
+ * Three frames of one camera: the first warms residency, the second repeats it, the third changes
+ * only the exaggeration. The third must make exactly the second's transport requests and rasterise
+ * exactly as many basemap tiles -- none, once they are resident (ADR 0046). The DEM's padded texture
+ * is keyed by its content alone (`PaddedDemTexture.contentKey`), so it is not re-uploaded either; the
+ * exaggeration is a uniform and a multiplier on the CPU surface, chosen after acquisition.
+ */
+private fun assertChangingTheExaggerationPreparesNothingNew(fixture: TerrainFrameFixture) {
+    ProjectionMode.entries.forEach { mode ->
+        val camera = if (mode == ProjectionMode.MERCATOR) SEAM_CAMERA else LIMB_CAMERA
+        val warm = fixture.preparationWork(camera, mode, DemRelief.SUMMIT, terrainExaggeration = 40.0)
+        val repeated = fixture.preparationWork(camera, mode, DemRelief.SUMMIT, terrainExaggeration = 40.0)
+        val changed = fixture.preparationWork(camera, mode, DemRelief.SUMMIT, terrainExaggeration = 2.5)
+        println(
+            "RenG terrain frame readback: $mode preparation work warm=$warm repeated=$repeated " +
+                "changed=$changed",
+        )
+        assertEquals(
+            repeated,
+            changed,
+            "$mode: a frame that changes only its exaggeration must prepare exactly what a repeated " +
+                "frame prepares",
+        )
+        assertEquals(0, changed.rasterisedTiles, "$mode: a resident frame rasterised basemap tiles again")
+    }
+}
+
+/**
+ * The 1.5 and 500 styles' frames differ over 116,411 pixels under Mercator and 34,752 under the
+ * globe (`Apple M2 Pro`), where the raised eastern half shows mostly as a wider limb; a floor well
+ * under both that no fill rule supplies.
+ */
+private const val MINIMUM_OVERRIDE_CONTROL_PIXELS: Int = 10_000
+
+/** What [TerrainFrameFixture.preparationWork] counts. */
+private data class PreparationWork(val requests: Int, val rasterisedTiles: Int)
+
+/** The terrain style's own `"exaggeration": 500`, which [DRAWN_SUMMIT_METRES] is written against. */
+private const val TERRAIN_STYLE_EXAGGERATION: Double = 500.0
+
+/** Half, once and twice the style's value: two of the three are values only an override can draw. */
+private val LIMB_EXAGGERATIONS: List<Double> =
+    listOf(0.5 * TERRAIN_STYLE_EXAGGERATION, TERRAIN_STYLE_EXAGGERATION, 2.0 * TERRAIN_STYLE_EXAGGERATION)
+
+/** A fill rule's pixel either side of the predicted silhouette, plus the tessellated sphere's chord. */
+private const val MAXIMUM_LIMB_PREDICTION_ERROR_PIXELS: Double = 1.0
+
+/** Two whole-pixel rises of about 25 and 50 pixels put a ratio within about 0.1 of its prediction. */
+private const val MAXIMUM_DOUBLING_RATIO_ERROR: Double = 0.1
+
 private class TerrainFrameFixture(
     private val binding: GlBinding,
     private val transport: TerrainFrameTransport,
@@ -1221,9 +1495,32 @@ private class TerrainFrameFixture(
         relief: DemRelief,
         stickers: List<Sticker> = emptyList(),
         geometries: List<Geometry> = emptyList(),
+        terrainExaggeration: Double? = null,
     ): TerrainFrame {
         transport.relief = relief
-        return render(terrainRenderer, terrainTarget, camera, mode, stickers, geometries)
+        return render(terrainRenderer, terrainTarget, camera, mode, stickers, geometries, terrainExaggeration)
+    }
+
+    /**
+     * One [renderTerrain] frame's preparation work, as the fixture can see it from outside: how many
+     * transport requests its `prepare()` made, and how many basemap tiles it rasterised rather than
+     * took from residency (ADR 0046).
+     */
+    fun preparationWork(
+        camera: Camera,
+        mode: ProjectionMode,
+        relief: DemRelief,
+        terrainExaggeration: Double?,
+    ): PreparationWork {
+        transport.relief = relief
+        val before = transport.requests
+        var rasterised = 0
+        render(
+            terrainRenderer, terrainTarget, camera, mode,
+            terrainExaggeration = terrainExaggeration,
+            onPrepared = { frame -> rasterised = (frame as RenGPreparedFrame).basemapTiles.size },
+        )
+        return PreparationWork(requests = transport.requests - before, rasterisedTiles = rasterised)
     }
 
     /** [renderTerrain] against the `exaggeration: 1.5` style — see [FINE_TERRAIN_STYLE_JSON]. */
@@ -1233,9 +1530,10 @@ private class TerrainFrameFixture(
         relief: DemRelief,
         stickers: List<Sticker> = emptyList(),
         geometries: List<Geometry> = emptyList(),
+        terrainExaggeration: Double? = null,
     ): TerrainFrame {
         transport.relief = relief
-        return render(fineRenderer, fineTarget, camera, mode, stickers, geometries)
+        return render(fineRenderer, fineTarget, camera, mode, stickers, geometries, terrainExaggeration)
     }
 
     fun renderPlain(
@@ -1263,6 +1561,8 @@ private class TerrainFrameFixture(
         mode: ProjectionMode,
         stickers: List<Sticker> = emptyList(),
         geometries: List<Geometry> = emptyList(),
+        terrainExaggeration: Double? = null,
+        onPrepared: (PreparedFrame) -> Unit = {},
     ): TerrainFrame {
         binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFramebuffer)
         binding.disable(GL_SCISSOR_TEST)
@@ -1282,8 +1582,10 @@ private class TerrainFrameFixture(
             drawBasemap = true,
             stickers = stickers,
             geometries = geometries,
+            terrainExaggeration = terrainExaggeration,
         )
         val frame = runBlocking { renderer.prepare(plan) }
+        onPrepared(frame)
         try {
             renderer.draw(frame, renderTarget)
         } finally {
@@ -1936,7 +2238,14 @@ private val PLAIN_STYLE_JSON: String =
 private class TerrainFrameTransport : Transport {
     var relief: DemRelief = DemRelief.SEA_LEVEL
 
+    private val requestLock = Mutex()
+    private var answered: Int = 0
+
+    /** Every request this transport has answered, for [TerrainFrameFixture.preparationWork]. */
+    val requests: Int get() = runBlocking { requestLock.withLock { answered } }
+
     override suspend fun execute(request: TransportRequest): TransportResponse {
+        requestLock.withLock { answered += 1 }
         val url = request.locator.value
         val style = when (url) {
             TERRAIN_STYLE_URL -> TERRAIN_STYLE_JSON

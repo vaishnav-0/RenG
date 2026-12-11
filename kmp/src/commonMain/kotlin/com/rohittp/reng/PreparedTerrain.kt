@@ -26,6 +26,10 @@ import com.rohittp.reng.internal.terrain.demTileWindowFor
  * (ADR 0041: never by list index). Its `sourceTile` may differ -- an overzoom or a world wrap -- and
  * [texelsBySource] is therefore keyed by the source, since several requested tiles can share one DEM
  * image and one padded texture.
+ *
+ * [exaggeration] is the frame's (ADR 0099): its [FramePlan.terrainExaggeration] when it names one,
+ * otherwise the style's. It is the one thing here that is not a property of the acquired DEM, and it
+ * feeds no key: [texelsBySource], the padded textures and their residency are the same whatever it is.
  */
 internal class PreparedTerrain(
     internal val encoding: DemEncoding,

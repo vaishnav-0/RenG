@@ -998,6 +998,7 @@ private class FramePlanSurrogate(
     @SerialName("extendGroundPastPoles") val extendGroundPastPoles: Boolean? = null,
     @SerialName("lighting") val lighting: Lighting? = null,
     @SerialName("water") val water: WaterTreatment? = null,
+    @SerialName("terrainExaggeration") val terrainExaggeration: Double? = null,
 )
 
 internal object FramePlanSerializer : KSerializer<FramePlan> {
@@ -1021,6 +1022,7 @@ internal object FramePlanSerializer : KSerializer<FramePlan> {
                 extendGroundPastPoles = value.extendGroundPastPoles,
                 lighting = value.lighting,
                 water = value.water,
+                terrainExaggeration = value.terrainExaggeration,
             ),
         )
     }
@@ -1041,6 +1043,7 @@ internal object FramePlanSerializer : KSerializer<FramePlan> {
             extendGroundPastPoles = it.extendGroundPastPoles,
             lighting = it.lighting,
             water = it.water,
+            terrainExaggeration = it.terrainExaggeration,
         )
     }
 }
