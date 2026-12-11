@@ -261,6 +261,12 @@ internal fun runTerrainFrameReadbackSuite(
         failures.run("a ground-relative sticker rides the floored surface") {
             assertAGroundRelativeStickerRidesTheFlooredSurface(fixture)
         }
+        failures.run("a billboard on displaced ground is drawn whole") {
+            assertABillboardOnDisplacedGroundIsDrawnWhole(fixture)
+        }
+        failures.run("a billboard whose anchor is behind the relief is hidden") {
+            assertABillboardWhoseAnchorIsBehindTheReliefIsHidden(fixture)
+        }
     } finally {
         fineRenderer.close()
         plainRenderer.close()
@@ -301,7 +307,7 @@ private class CollectedTerrainFrameFailures {
     }
 }
 
-private const val TERRAIN_FRAME_CASE_COUNT: Int = 15
+private const val TERRAIN_FRAME_CASE_COUNT: Int = 17
 
 // ---- case 1: the seam ---------------------------------------------------------------------------
 
@@ -1604,6 +1610,155 @@ private fun assertAGroundRelativeStickerRidesTheFlooredSurface(fixture: TerrainF
  */
 private const val BASIN_METRES: Double = -1_000.0
 
+// ---- cases 16 and 17: a billboard's visibility is its anchor's (ADR 0102) -----------------------
+
+/**
+ * **ADR 0102, the defect the Geoanimator app measured.** A camera-facing sticker stands upright while
+ * the ground it is anchored on tilts away from the camera, so under ADR 0039 -- the displaced ground
+ * writing depth -- every fragment below the anchor's row carried the anchor's depth against a ground
+ * that is nearer there, and lost: the app counted 6,006 vehicle pixels above its anchor row and 6,006
+ * below without terrain, 6,006 and 640 with it, over a **flat** 0 m DEM.
+ *
+ * Over the fixture's sea-level DEM a terrain frame's billboard must be the no-terrain frame's billboard
+ * pixel for pixel, in both projections, on the ground and lifted. The ground itself may differ by the
+ * finer subdivision's few pixels ([assertFlatDemLeavesTheFrameAlone]); the sticker's mask may not. The
+ * globe camera is the app's own -- zoom 3.3, pitch 14 -- under the zoom-boosted exaggeration of 30 it
+ * draws with, and a sticker of 112 pixels where the app's was 110.
+ *
+ * The lower half's count is asserted against a floor too, so a build that dropped the sticker's lower
+ * half in *both* frames cannot pass on the equality alone.
+ */
+private fun assertABillboardOnDisplacedGroundIsDrawnWhole(fixture: TerrainFrameFixture) {
+    // Every frame is measured and printed before anything is asserted, so one run reports all four.
+    val checks = ArrayList<() -> Unit>()
+    ProjectionMode.entries.forEach { mode ->
+        val camera = if (mode == ProjectionMode.MERCATOR) ANCHOR_CAMERA else BILLBOARD_GLOBE_CAMERA
+        BILLBOARD_ALTITUDES_METRES.forEach { altitude ->
+            val stickers = listOf(billboard(camera.latitude, camera.unwrappedLongitude, altitude))
+            val plain = fixture.renderPlain(camera, mode, stickers = stickers)
+            val terrain = fixture.renderTerrain(
+                camera, mode, DemRelief.SEA_LEVEL,
+                stickers = stickers,
+                terrainExaggeration = BILLBOARD_EXAGGERATION,
+            )
+            val plainMask = plain.maskOf(TerrainInk.STICKER)
+            val terrainMask = terrain.maskOf(TerrainInk.STICKER)
+            val anchorRow = stickerCentreRow(plainMask)
+            val (plainAbove, plainBelow) = pixelsEitherSideOf(plainMask, anchorRow)
+            val (terrainAbove, terrainBelow) = pixelsEitherSideOf(terrainMask, anchorRow)
+            val differing = plainMask.indices.count { plainMask[it] != terrainMask[it] }
+            println(
+                "RenG terrain frame readback: $mode billboard at $altitude m paints $plainAbove above and " +
+                    "$plainBelow below its anchor row without terrain, $terrainAbove and $terrainBelow over " +
+                    "a flat DEM at exaggeration $BILLBOARD_EXAGGERATION; $differing sticker pixels differ",
+            )
+            checks += {
+                assertTrue(
+                    plainBelow >= MINIMUM_BILLBOARD_HALF_PIXELS,
+                    "$mode at $altitude m: the no-terrain billboard's lower half drew only $plainBelow pixels, " +
+                        "so this case would compare two cut stickers",
+                )
+                assertEquals(
+                    0,
+                    differing,
+                    "$mode at $altitude m: over a flat DEM the billboard must draw exactly its no-terrain " +
+                        "pixels; $terrainAbove above and $terrainBelow below its anchor row against $plainAbove " +
+                        "and $plainBelow",
+                )
+            }
+        }
+    }
+    checks.forEach { it() }
+}
+
+/**
+ * **ADR 0102's other half: relief still hides a billboard, by its anchor.** The camera looks east over
+ * the alternating relief: from the sea-level tile it looks down on, across a tile raised 500 km, to the
+ * sea-level tile beyond, where the sticker stands at sea level. Its anchor is behind the plateau, so
+ * the whole sticker must go -- including the part of its quad that rises above the plateau's top on
+ * screen, which a per-fragment test against the plateau would have kept.
+ *
+ * **The fixture proves its own premise before the claim is asserted.** Over a sea-level DEM the same
+ * sticker must draw, which gives where its anchor lands on screen (the centre of its pixels, since the
+ * quad is centred on it); and over the relief *without* the sticker, that pixel must show the raised
+ * tile's ink -- the plateau, and nothing else, is what stands in front of the anchor there.
+ */
+private fun assertABillboardWhoseAnchorIsBehindTheReliefIsHidden(fixture: TerrainFrameFixture) {
+    ProjectionMode.entries.forEach { mode ->
+        val stickers = listOf(billboard(HIDDEN_BILLBOARD_CAMERA.latitude, HIDDEN_BILLBOARD_LONGITUDE, 0.0))
+        val open = fixture.renderTerrain(HIDDEN_BILLBOARD_CAMERA, mode, DemRelief.SEA_LEVEL, stickers = stickers)
+        val openMask = open.maskOf(TerrainInk.STICKER)
+        val openPixels = openMask.count { it }
+        assertTrue(
+            openPixels >= MINIMUM_STICKER_PIXELS,
+            "$mode: over a sea-level DEM the sticker beyond the plateau's tile must draw so its anchor can be " +
+                "found; it painted $openPixels pixels",
+        )
+        val anchorRow = stickerCentreRow(openMask)
+        val anchorColumn = stickerCentreColumn(openMask)
+        val reliefAlone = fixture.renderTerrain(HIDDEN_BILLBOARD_CAMERA, mode, DemRelief.ALTERNATING_BY_TILE_COLUMN)
+        val inFront = reliefAlone.inkAt(anchorColumn, anchorRow)
+        assertEquals(
+            TerrainInk.ODD_TILE,
+            inFront,
+            "$mode: the fixture must put the raised tile in front of the sticker's anchor at ($anchorColumn, " +
+                "$anchorRow); it shows $inFront there",
+        )
+        val hidden = fixture.renderTerrain(
+            HIDDEN_BILLBOARD_CAMERA, mode, DemRelief.ALTERNATING_BY_TILE_COLUMN, stickers = stickers,
+        )
+        val hiddenPixels = hidden.pixelsOf(TerrainInk.STICKER)
+        println(
+            "RenG terrain frame readback: $mode billboard behind the plateau paints $hiddenPixels pixels, " +
+                "$openPixels in the open, anchor at ($anchorColumn, $anchorRow)",
+        )
+        assertTrue(
+            hiddenPixels <= MAXIMUM_BURIED_STICKER_PIXELS,
+            "$mode: a billboard whose anchor stands behind 500 km of relief must be hidden whole; it painted " +
+                "$hiddenPixels pixels",
+        )
+    }
+}
+
+/** A camera-facing, screen-scaled sticker at sea level plus [altitudeMetres], 112 pixels a side. */
+private fun billboard(latitude: Double, longitude: Double, altitudeMetres: Double): Sticker =
+    Sticker(
+        placement = Placement(
+            positionMode = AnchoringMode.MAP,
+            position = Vector3(latitude, longitude, altitudeMetres),
+            rotationMode = AnchoringMode.SCREEN,
+            rotation = Vector3(0.0, 0.0, 0.0),
+            scaleMode = AnchoringMode.SCREEN,
+            scale = 7.0,
+        ),
+        image = ResourceLocator(TERRAIN_STICKER_URL),
+    )
+
+/** The row halfway between a mask's lowest and highest marked rows; the sticker is centred on its anchor. */
+private fun stickerCentreRow(mask: BooleanArray): Int {
+    val rows = mask.indices.filter { mask[it] }.map { it / TERRAIN_FRAME_READBACK_PIXELS }
+    return if (rows.isEmpty()) 0 else (rows.min() + rows.max() + 1) / 2
+}
+
+private fun stickerCentreColumn(mask: BooleanArray): Int {
+    val columns = mask.indices.filter { mask[it] }.map { it % TERRAIN_FRAME_READBACK_PIXELS }
+    return if (columns.isEmpty()) 0 else (columns.min() + columns.max() + 1) / 2
+}
+
+/**
+ * A mask's marked pixels above [row] and below it, in screen terms. Read-back rows count from the
+ * bottom, so "above" is the rows at or past [row].
+ */
+private fun pixelsEitherSideOf(mask: BooleanArray, row: Int): Pair<Int, Int> {
+    var above = 0
+    var below = 0
+    for (index in mask.indices) {
+        if (!mask[index]) continue
+        if (index / TERRAIN_FRAME_READBACK_PIXELS >= row) above += 1 else below += 1
+    }
+    return above to below
+}
+
 private class TerrainFrameFixture(
     private val binding: GlBinding,
     private val transport: TerrainFrameTransport,
@@ -2539,3 +2694,39 @@ private val EVEN_TILE_PNG: ByteArray = Base64.decode(
 private val ODD_TILE_PNG: ByteArray = Base64.decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mPQWHDiPwgzwBgAVtQKPaA97a4AAAAASUVORK5CYII=",
 )
+
+/** The Geoanimator app's globe camera for the defect: zoom 3.3, pitch 14, over the suite's latitude. */
+private val BILLBOARD_GLOBE_CAMERA: Camera = Camera(
+    latitude = SEAM_CAMERA.latitude,
+    unwrappedLongitude = SEAM_CAMERA.unwrappedLongitude,
+    zoom = 3.3,
+    bearing = 0.0,
+    pitch = 14.0,
+)
+
+/** The zoom-boosted exaggeration the app draws a globe with. Over a 0 m DEM it raises nothing. */
+private const val BILLBOARD_EXAGGERATION: Double = 30.0
+
+/** On the ground, and lifted as the app's vehicle often is. */
+private val BILLBOARD_ALTITUDES_METRES: List<Double> = listOf(0.0, 50_000.0)
+
+/** Half of a 112-pixel sticker is about 6,300 pixels; a floor well under that and far over a cut half. */
+private const val MINIMUM_BILLBOARD_HALF_PIXELS: Int = 4_000
+
+/**
+ * Looking east and pitched 60 degrees from longitude 15, in LOD-6 tile 34 (sea level, longitudes 11.25
+ * to 16.875), across tile 35 (raised 500 km, to 22.5) to tile 36. Zoom 6 rather than the seam's 4 so
+ * that a tile is 5.6 degrees across: over that arc the globe's curvature drops the surface by a few
+ * tens of pixels against a plateau some four hundred pixels high, so the plateau stands in front of
+ * the anchor on the sphere as it does on the plane.
+ */
+private val HIDDEN_BILLBOARD_CAMERA: Camera = Camera(
+    latitude = SEAM_CAMERA.latitude,
+    unwrappedLongitude = 15.0,
+    zoom = 6.0,
+    bearing = 90.0,
+    pitch = 60.0,
+)
+
+/** Half a degree into tile 36, whose western edge is at longitude 22.5, just behind the plateau. */
+private const val HIDDEN_BILLBOARD_LONGITUDE: Double = 23.0

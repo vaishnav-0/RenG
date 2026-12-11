@@ -148,3 +148,12 @@ Three consequences the implementing tasks must carry:
 The decision this ADR makes — that the displaced ground writes depth, conditionally — is unaffected. Only
 its guess at the wave-2 mitigation was wrong, and it was wrong in the direction that a spike exists to
 catch: it sounded principled, and it moved the number that was not the problem.
+
+---
+
+**Superseded in part by ADR 0102, 2026-12-11.** The accepted cost "a billboard sharing space with terrain can
+be cut along its anchor row" no longer holds: in a frame whose ground writes depth, a camera-facing
+map-anchored sticker is drawn whole or not at all by the scene's depth at its anchor's pixel. The paragraph
+understated the case it accepted -- a frame with terrain writes depth over a flat DEM too, so the cut needed
+only a pitched camera, not a mountain, and the Geoanimator app's vehicle lost 5,366 of its 6,006 lower-half
+pixels to it. Everything else here stands.

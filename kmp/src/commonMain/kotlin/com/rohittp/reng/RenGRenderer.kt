@@ -77,6 +77,9 @@ import com.rohittp.reng.internal.gl.LinePipelineResult
 import com.rohittp.reng.internal.gl.createLinePipeline
 import com.rohittp.reng.internal.gl.ResolvedExternalSticker
 import com.rohittp.reng.internal.gl.SceneTerrain
+import com.rohittp.reng.internal.gl.StickerAnchorDepthTarget
+import com.rohittp.reng.internal.gl.createStickerAnchorDepthTarget
+import com.rohittp.reng.internal.gl.deleteStickerAnchorDepthTarget
 import com.rohittp.reng.internal.gl.SceneTileDem
 import com.rohittp.reng.internal.gl.ShaderDialect
 import com.rohittp.reng.internal.gl.StickerPipeline
@@ -400,6 +403,15 @@ internal class RenGRenderer(
     private var globeGroundPipeline: GlobeGroundPipeline? = null
 
     private val bloomResourceManager = BloomResourceManager(configuration = configuration, programs = programs)
+
+    /**
+     * ADR 0102's copy of the scene's depth, allocated on the first frame whose displaced ground writes
+     * depth under a camera-facing map-anchored sticker, forgotten with the context and deleted by
+     * `close()`. [stickerAnchorDepthRefused] remembers a context that would not make one, so later
+     * frames draw their billboards as ADR 0039 left them instead of retrying every frame.
+     */
+    private var stickerAnchorDepthTarget: StickerAnchorDepthTarget? = null
+    private var stickerAnchorDepthRefused: Boolean = false
 
     private val framePlanningCore: FramePlanningCore = FramePlanningCore(
         resourceKeyDeriver = ResourceKeyDeriver(shaderPairs = shaderPairMemo, externalKeys = externalKeyMemo),
@@ -2796,6 +2808,8 @@ internal class RenGRenderer(
         iconPipeline = null
         globeGroundPipeline = null
         bloomResourceManager.forgetContext()
+        stickerAnchorDepthTarget = null
+        stickerAnchorDepthRefused = false
         consumerPipelines.forgetAll()
         modelPipelines.clear()
         // The consumer has declared the context and every name in it gone. Keep registrations so a
@@ -2828,6 +2842,8 @@ internal class RenGRenderer(
                         labelPipeline = recreated.state.labelPipeline
                         iconPipeline = recreated.state.iconPipeline
                         bloomResourceManager.forgetContext()
+                        stickerAnchorDepthTarget = null
+                        stickerAnchorDepthRefused = false
                         // The lifecycle adoption establishes the context first, while this call
                         // establishes that the replacement context now owns deletable objects. Both
                         // happen under the outer operation gate, so free/close can observe neither
@@ -3576,6 +3592,7 @@ internal class RenGRenderer(
             bloomResources = resolvedBloomResources,
             surfaceFramebuffer = surface.framebuffer,
             surfaceDepthRenderbuffer = surface.depthRenderbuffer,
+            stickerAnchorDepth = stickerAnchorDepthFor(scene, binding),
             // A frame with no ground to light keeps its models' light and draws no lit twin.
             lighting = if (litGround) frameLighting else frameLighting?.let { FrameLighting(null, it.model) },
             water = groundWater,
@@ -3589,6 +3606,27 @@ internal class RenGRenderer(
             targetFramebuffer = framebufferName,
             content = content,
         )
+    }
+
+    /**
+     * ADR 0102's depth copy for [scene], or `null` when the frame does not need one: its ground writes
+     * no depth (no terrain, or every tile drew flat) or it carries no camera-facing map-anchored
+     * sticker. Allocated here, once, on the first frame that does.
+     */
+    private fun stickerAnchorDepthFor(scene: Scene, binding: GlBinding): StickerAnchorDepthTarget? {
+        if (scene.terrain == null || scene.groundTiles.none { it.elevation != null }) return null
+        val hasBillboard = scene.stickers.any {
+            it.placement.positionMode == AnchoringMode.MAP && it.placement.rotationMode == AnchoringMode.SCREEN
+        }
+        if (!hasBillboard) return null
+        stickerAnchorDepthTarget?.let { return it }
+        if (stickerAnchorDepthRefused) return null
+        val size = configuration.outputPixelSize
+        return createStickerAnchorDepthTarget(binding, size.width, size.height)
+            .also { created ->
+                stickerAnchorDepthTarget = created
+                stickerAnchorDepthRefused = created == null
+            }
     }
 
     /**
@@ -4421,6 +4459,7 @@ internal class RenGRenderer(
                 groundPipeline?.let { deleteGroundPipeline(binding, programs, it) }
                 globeGroundPipeline?.let { deleteGlobeGroundPipeline(binding, programs, it) }
                 bloomResourceManager.delete(binding)
+                stickerAnchorDepthTarget?.let { deleteStickerAnchorDepthTarget(binding, it) }
                 labelPipeline?.let { deleteLabelPipeline(binding, programs, it) }
                 iconPipeline?.let { deleteIconPipeline(binding, programs, it) }
                 consumerPipelines.deleteAll(binding, programs)
@@ -4445,6 +4484,7 @@ internal class RenGRenderer(
                 iconPipeline = null
                 globeGroundPipeline = null
                 bloomResourceManager.forgetResources()
+                stickerAnchorDepthTarget = null
                 residentCache.closeAll()
                 // CONTEXT.md's Close entry says a close "releases CPU state", and these two are exactly
                 // that and nothing more: an immutable Rentile batch and one decoded atlas, no GL handle

@@ -1,6 +1,7 @@
 package com.rohittp.reng.internal.gl
 
 import com.rohittp.reng.AltitudeMode
+import com.rohittp.reng.AnchoringMode
 import com.rohittp.reng.BasemapBlend
 import com.rohittp.reng.BlendMode
 import com.rohittp.reng.Bloom
@@ -560,7 +561,27 @@ internal class SceneContent(
      * is that tile's mask.
      */
     private val water: GroundWaterFrame? = null,
+    /**
+     * ADR 0102's copy of the scene's depth, or `null`. Passed by whoever assembles the scene only for
+     * a frame whose displaced ground writes depth and which carries a camera-facing map-anchored
+     * sticker; with it, each such sticker is drawn whole or not at all by the depth at its anchor.
+     * Without it -- every other frame, and a context that refused the copy -- stickers draw as before.
+     */
+    private val stickerAnchorDepth: StickerAnchorDepthTarget? = null,
 ) : GlFrameContent {
+
+    /**
+     * Whether ADR 0102's anchor test applies to this frame's billboards: the ground writes depth
+     * (ADR 0039's displaced frame, decided by exactly [drawGround]'s and [drawGlobeGround]'s rule)
+     * and the copy exists to read it from.
+     */
+    private val anchorTestsBillboards: Boolean = stickerAnchorDepth != null &&
+        surfaceFramebuffer != null &&
+        scene.terrain != null &&
+        scene.groundTiles.any { it.elevation != null }
+
+    /** Whether depth has been written since the copy was last taken; the ground's comes first. */
+    private var stickerAnchorDepthStale: Boolean = true
 
     /**
      * The granularity this frame's whole ground is drawn at, reconciled once.
@@ -835,6 +856,8 @@ internal class SceneContent(
                         diffuse = modelLight.diffuse,
                         terminatorSoftness = modelLight.terminatorSoftness,
                     )
+                    // A model writes depth (ADR 0030), so a later sticker run's anchors read a new copy.
+                    stickerAnchorDepthStale = true
                 }
 
                 is DrawnThingReference.StickerAt -> {
@@ -846,8 +869,20 @@ internal class SceneContent(
                     }
                     // ADR 0038 records the pre-existing cull-state gap: `drawStickers` owns no cull
                     // state. The quad has the ground quad's winding, so it remains front-facing.
-                    val resolvedStickers = run.mapNotNull { mapAnchoredSticker(it) }
-                    drawStickers(binding, stickerPipeline, StickerWorld(resolvedStickers))
+                    // ADR 0102: in a frame whose displaced ground writes depth, a billboard is drawn
+                    // whole or not at all by the depth at its anchor, read from a copy taken here --
+                    // after everything that wrote depth before this run.
+                    val anchorDepth = stickerAnchorDepth?.takeIf {
+                        anchorTestsBillboards && run.any { sticker -> sticker.isBillboard() }
+                    }
+                    if (anchorDepth != null && stickerAnchorDepthStale) {
+                        captureStickerAnchorDepth(binding, anchorDepth, checkNotNull(surfaceFramebuffer))
+                        stickerAnchorDepthStale = false
+                    }
+                    val resolvedStickers = run.mapNotNull {
+                        mapAnchoredSticker(it, anchorDepthTest = anchorDepth != null && it.isBillboard())
+                    }
+                    drawStickers(binding, stickerPipeline, StickerWorld(resolvedStickers, anchorDepth?.texture))
                     consumerHistory?.recordStickerRun(resolvedStickers)
                 }
             }
@@ -1545,7 +1580,7 @@ internal class SceneContent(
      * catches a planner regime that contradicts the placement's resolution, which is the only way
      * these two can now disagree.
      */
-    private fun mapAnchoredSticker(sticker: SceneSticker): ResolvedSticker? {
+    private fun mapAnchoredSticker(sticker: SceneSticker, anchorDepthTest: Boolean = false): ResolvedSticker? {
         val resolved = drawTimePlacement(sticker.placement) ?: return null
         return ResolvedSticker(
             modelViewProjection = composeMapModelViewProjection(camera, resolved, sticker.localDimensions()),
@@ -1554,6 +1589,7 @@ internal class SceneContent(
             blend = sticker.blend,
             shader = sticker.shader?.let(::resolvedStickerShader),
             external = sticker.external,
+            anchorDepthTest = anchorDepthTest,
         )
     }
 
@@ -1588,6 +1624,13 @@ internal class SceneContent(
         )
     }
 }
+
+/**
+ * A billboard in ADR 0102's sense: a map-anchored sticker whose rotation is screen-anchored, so its quad
+ * faces the camera instead of lying in the world. A map-rotated sticker is a surface in the world, and
+ * its fragments' own depths are a true statement about where it is.
+ */
+private fun SceneSticker.isBillboard(): Boolean = placement.rotationMode == AnchoringMode.SCREEN
 
 /**
  * `CONTEXT.md`: a Sticker draws "as a centred local XY quad whose width and height are the image's

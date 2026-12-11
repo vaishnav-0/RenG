@@ -10,6 +10,7 @@ import com.rohittp.reng.internal.shader.scanShaderProfile
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -28,6 +29,14 @@ class StickerPipelineTest {
         assertTrue(STICKER_FRAGMENT_SOURCE.startsWith("#version 300 es\n"))
         assertTrue(scanShaderProfile(STICKER_VERTEX_SOURCE) != null)
         assertTrue(scanShaderProfile(STICKER_FRAGMENT_SOURCE) != null)
+    }
+
+    /** ADR 0102: the vertex stage's bias literal is the documented constant, and the unit is free. */
+    @Test fun theAnchorTestReadsTheDocumentedBiasOnAUnitNoStickerProgramUses() {
+        val literal = (1.0 + STICKER_ANCHOR_DEPTH_RELATIVE_BIAS).toString()
+        assertTrue("rengStickerDepth * $literal;" in STICKER_VERTEX_SOURCE, "the bias literal must be $literal")
+        assertEquals(MAXIMUM_STICKER_SHADER_TEXTURES + STICKER_FIRST_CONSUMER_TEXTURE_UNIT, STICKER_ANCHOR_DEPTH_TEXTURE_UNIT)
+        assertTrue(STICKER_ANCHOR_DEPTH_TEXTURE_UNIT < 16)
     }
 
     @Test fun creationBuildsAProgramAQuadAndTwoAttributes() {
@@ -141,6 +150,40 @@ class StickerPipelineTest {
             "the map regime must turn depth writes off before it draws (ADR 0027)",
         )
         assertFalse(binding.log.any { it == "depthMask(true)" }, "nothing here re-enables depth writes")
+    }
+
+    /**
+     * ADR 0102: an anchor-tested billboard draws with depth testing off and its anchor test on, reading
+     * the captured depth on its own unit; a plain sticker in the same run keeps both as before, and the
+     * pass ends with depth testing on.
+     */
+    @Test fun anAnchorTestedBillboardDrawsUntestedWithItsAnchorTestOnAndThePassRestoresTheTest() {
+        val binding = RecordingGlBinding().withDeclaredNames(
+            STICKER_MODEL_VIEW_PROJECTION_UNIFORM_NAME to MODEL_VIEW_PROJECTION_LOCATION,
+            STICKER_TEXTURE_UNIFORM_NAME to TEXTURE_LOCATION,
+            STICKER_OPACITY_UNIFORM_NAME to OPACITY_LOCATION,
+            STICKER_ANCHOR_DEPTH_UNIFORM_NAME to ANCHOR_DEPTH_LOCATION,
+            STICKER_ANCHOR_DEPTH_TEST_UNIFORM_NAME to ANCHOR_DEPTH_TEST_LOCATION,
+        )
+        val pipeline = createdPipeline(binding)
+        binding.log.clear()
+        val plain = resolvedSticker(texture = 11)
+        val billboard = ResolvedSticker(modelViewProjection = FloatArray(16), texture = 12, anchorDepthTest = true)
+        drawStickers(binding, pipeline, StickerWorld(listOf(plain, billboard), anchorDepthTexture = 42))
+
+        val log = binding.log
+        val draws = log.indices.filter { log[it].startsWith("drawArrays") }
+        assertEquals(2, draws.size)
+        val unit = log.indexOf("activeTexture(0x84CF)") // GL_TEXTURE0 + 15
+        assertTrue(unit in 0 until draws[0] && log[unit + 2] == "bindTexture(0xDE1,42)", "the copy is bound on unit 15")
+        val disabled = log.indexOf("disable(0xB71)")
+        assertTrue(disabled in draws[0] until draws[1], "depth testing goes off between the plain and the billboard draw")
+        assertEquals("enable(0xB71)", log.subList(draws[1], log.size).firstOrNull { it.startsWith("enable(") })
+        val tests = log.filter { it.startsWith("uniform1f($ANCHOR_DEPTH_TEST_LOCATION,") }
+        assertEquals(listOf("uniform1f($ANCHOR_DEPTH_TEST_LOCATION,0.0)", "uniform1f($ANCHOR_DEPTH_TEST_LOCATION,1.0)"), tests)
+        assertEquals(2, log.count { it == "uniform1i($ANCHOR_DEPTH_LOCATION,15)" })
+
+        assertFailsWith<IllegalArgumentException> { StickerWorld(listOf(billboard)) }
     }
 
     // `equalZIndexCompositesInStablePlanOrder` and `greaterZIndexComposesOnTopOfLesserZIndex` used to
@@ -576,6 +619,8 @@ class StickerPipelineTest {
         const val MASK_B_LOCATION: Int = 14
         const val GROUND_ORIGIN_LOCATION: Int = 15
         const val GROUND_PRESENT_LOCATION: Int = 16
+        const val ANCHOR_DEPTH_LOCATION: Int = 17
+        const val ANCHOR_DEPTH_TEST_LOCATION: Int = 18
         const val CONSUMER_SOURCE: String =
             "#version 300 es\nuniform float uTint;\nout vec4 c;\nvoid main() { c = rengStickerColour() * uTint; }\n"
     }

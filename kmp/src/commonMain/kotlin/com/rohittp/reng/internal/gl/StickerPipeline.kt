@@ -12,6 +12,19 @@ import com.rohittp.reng.internal.identity.ResourceKeyDeriver
 import com.rohittp.reng.internal.shader.scanShaderProfile
 
 /**
+ * How much nearer than a billboard's anchor the scene's depth must be, as a fraction of the anchor's
+ * own window depth, before the anchor counts as hidden (ADR 0102). Window depth under RenG's reverse-Z
+ * projection is `near / distance`, so this is a relative distance: an occluder must stand at least
+ * 1/256 of the anchor's distance in front of it. It absorbs the 24-bit quantisation of the copy and
+ * the difference between the CPU-resolved anchor and the GPU-displaced surface it sits on; a ridge
+ * hiding a marker is nearer by far more.
+ */
+internal const val STICKER_ANCHOR_DEPTH_RELATIVE_BIAS: Double = 1.0 / 256.0
+
+/** `1 + bias` as a GLSL literal, so [STICKER_VERTEX_SOURCE] is a constant of this build. */
+private const val STICKER_ANCHOR_DEPTH_BIAS_FACTOR_GLSL: String = "1.00390625"
+
+/**
  * RenG's own sticker shader. It is written as a GLES 3.00 source and travels through
  * [com.rohittp.reng.internal.shader.ShaderProfilePlan.sourceFor] exactly as a consumer's [ShaderPair]
  * does — RenG is not exempt from its own dialect-substitution rule, so compiling this pair exercises
@@ -20,6 +33,17 @@ import com.rohittp.reng.internal.shader.scanShaderProfile
  * The quad is a unit square centred on the origin; [ResolvedSticker.modelViewProjection] carries the
  * per-sticker position, rotation and scale, so [createStickerPipeline] allocates exactly one vertex
  * buffer, reused for every sticker in every frame.
+ *
+ * **The anchor test (ADR 0102).** With `rengStickerAnchorDepthTest` at one, the stage reads the copy of
+ * the scene's depth [captureStickerAnchorDepth] took at the four texels around the anchor's own window
+ * position -- the quad's local origin, `rengStickerModelViewProjection[3]` -- and, when even the
+ * farthest of them is nearer than the anchor by more than [STICKER_ANCHOR_DEPTH_RELATIVE_BIAS] of its
+ * depth, moves every vertex outside the clip volume, so the whole quad is dropped. The farthest of
+ * four rather than the one texel under the anchor, because the anchor lies between texel centres and
+ * a surface through it has texels on both sides of its depth; a visible anchor on a slope must not
+ * lose to the near half of its own neighbourhood. An anchor off the frame reads the edge texel nearest
+ * it. At zero -- the value every program links with and every draw outside ADR 0102's case binds --
+ * nothing is read and `gl_Position` is exactly what it always was.
  */
 internal const val STICKER_VERTEX_SOURCE: String =
     "#version 300 es\n" +
@@ -27,10 +51,36 @@ internal const val STICKER_VERTEX_SOURCE: String =
         "layout(location = 1) in vec2 rengStickerTexCoord;\n" +
         "uniform mat4 rengStickerModelViewProjection;\n" +
         "uniform mat4 rengStickerTextureTransform;\n" +
+        "uniform highp sampler2D rengStickerAnchorDepth;\n" +
+        "uniform float rengStickerAnchorDepthTest;\n" +
         "out vec2 rengStickerUv;\n" +
+        "bool rengStickerAnchorHidden() {\n" +
+        "    vec4 rengStickerAnchor = rengStickerModelViewProjection[3];\n" +
+        "    if (rengStickerAnchor.w <= 0.0) return false;\n" +
+        "    vec3 rengStickerNdc = rengStickerAnchor.xyz / rengStickerAnchor.w;\n" +
+        "    ivec2 rengStickerSize = textureSize(rengStickerAnchorDepth, 0);\n" +
+        "    vec2 rengStickerWindow = (rengStickerNdc.xy * 0.5 + 0.5) * vec2(rengStickerSize);\n" +
+        "    float rengStickerDepth = rengStickerNdc.z * 0.5 + 0.5;\n" +
+        "    ivec2 rengStickerBase = ivec2(floor(rengStickerWindow - 0.5));\n" +
+        "    ivec2 rengStickerLast = rengStickerSize - ivec2(1);\n" +
+        "    float rengStickerFarthest = 1.0;\n" +
+        "    for (int y = 0; y < 2; y++) {\n" +
+        "        for (int x = 0; x < 2; x++) {\n" +
+        "            ivec2 rengStickerTexel = clamp(rengStickerBase + ivec2(x, y), ivec2(0), rengStickerLast);\n" +
+        "            rengStickerFarthest = min(\n" +
+        "                rengStickerFarthest,\n" +
+        "                texelFetch(rengStickerAnchorDepth, rengStickerTexel, 0).r\n" +
+        "            );\n" +
+        "        }\n" +
+        "    }\n" +
+        "    return rengStickerFarthest > rengStickerDepth * $STICKER_ANCHOR_DEPTH_BIAS_FACTOR_GLSL;\n" +
+        "}\n" +
         "void main() {\n" +
         "    rengStickerUv = (rengStickerTextureTransform * vec4(rengStickerTexCoord, 0.0, 1.0)).xy;\n" +
         "    gl_Position = rengStickerModelViewProjection * vec4(rengStickerPosition, 0.0, 1.0);\n" +
+        "    if (rengStickerAnchorDepthTest > 0.5 && rengStickerAnchorHidden()) {\n" +
+        "        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\n" +
+        "    }\n" +
         "}\n"
 
 internal const val STICKER_FRAGMENT_SOURCE: String =
@@ -181,6 +231,9 @@ internal class StickerPipeline(
     val textureUniformLocation: Int,
     val opacityUniformLocation: Int = -1,
     val textureTransformUniformLocation: Int = -1,
+    /** ADR 0102's two uniforms, `-1` where a test binding does not declare them. */
+    val anchorDepthUniformLocation: Int = -1,
+    val anchorDepthTestUniformLocation: Int = -1,
 ) {
     internal var externalOesProgram: ExternalOesStickerProgram? = null
     internal var externalOesUnsupported: Boolean = false
@@ -194,6 +247,8 @@ internal class ExternalOesStickerProgram(
     val textureUniformLocation: Int,
     val opacityUniformLocation: Int,
     val textureTransformUniformLocation: Int,
+    val anchorDepthUniformLocation: Int = -1,
+    val anchorDepthTestUniformLocation: Int = -1,
 )
 
 internal sealed interface StickerPipelineResult {
@@ -250,6 +305,9 @@ internal fun createStickerPipeline(
             opacityUniformLocation = binding.getUniformLocation(program, STICKER_OPACITY_UNIFORM_NAME),
             textureTransformUniformLocation =
                 binding.getUniformLocation(program, STICKER_TEXTURE_TRANSFORM_UNIFORM_NAME),
+            anchorDepthUniformLocation = binding.getUniformLocation(program, STICKER_ANCHOR_DEPTH_UNIFORM_NAME),
+            anchorDepthTestUniformLocation =
+                binding.getUniformLocation(program, STICKER_ANCHOR_DEPTH_TEST_UNIFORM_NAME),
         ),
     )
 }
@@ -299,6 +357,8 @@ internal fun ensureExternalOesStickerProgram(
         opacityUniformLocation = binding.getUniformLocation(program, STICKER_OPACITY_UNIFORM_NAME),
         textureTransformUniformLocation =
             binding.getUniformLocation(program, STICKER_TEXTURE_TRANSFORM_UNIFORM_NAME),
+        anchorDepthUniformLocation = binding.getUniformLocation(program, STICKER_ANCHOR_DEPTH_UNIFORM_NAME),
+        anchorDepthTestUniformLocation = binding.getUniformLocation(program, STICKER_ANCHOR_DEPTH_TEST_UNIFORM_NAME),
     ).also { created -> pipeline.externalOesProgram = created }
 }
 
@@ -332,6 +392,8 @@ internal class ConsumerStickerPipeline(
     val windowToGroundUniformLocation: Int,
     val groundOriginUniformLocation: Int = -1,
     val groundPresentUniformLocation: Int = -1,
+    val anchorDepthUniformLocation: Int = -1,
+    val anchorDepthTestUniformLocation: Int = -1,
 ) : ConsumerValueProgram {
     private val consumerLocations: MutableMap<String, Int> = HashMap()
 
@@ -397,6 +459,9 @@ internal fun createConsumerStickerPipeline(
                 binding.getUniformLocation(program, STICKER_WINDOW_TO_GROUND_UNIFORM_NAME),
             groundOriginUniformLocation = binding.getUniformLocation(program, STICKER_GROUND_ORIGIN_UNIFORM_NAME),
             groundPresentUniformLocation = binding.getUniformLocation(program, STICKER_GROUND_PRESENT_UNIFORM_NAME),
+            anchorDepthUniformLocation = binding.getUniformLocation(program, STICKER_ANCHOR_DEPTH_UNIFORM_NAME),
+            anchorDepthTestUniformLocation =
+                binding.getUniformLocation(program, STICKER_ANCHOR_DEPTH_TEST_UNIFORM_NAME),
         ),
     )
 }
@@ -438,6 +503,12 @@ internal class ResolvedSticker(
     val shader: ResolvedStickerShader? = null,
     /** A latched external texture, or `null` for the prepared image fallback (ADR 0095). */
     val external: ResolvedExternalSticker? = null,
+    /**
+     * ADR 0102: drawn whole or not at all by the scene's depth at its anchor, with no per-fragment
+     * depth test. Only a camera-facing map-anchored sticker in a frame whose displaced ground writes
+     * depth is; everything else is `false` and draws exactly as before.
+     */
+    val anchorDepthTest: Boolean = false,
 )
 
 internal class ResolvedExternalSticker(
@@ -469,7 +540,18 @@ internal class ResolvedExternalSticker(
  */
 internal class StickerWorld(
     val mapAnchored: List<ResolvedSticker> = emptyList(),
-)
+    /**
+     * The copy of the scene's depth every [ResolvedSticker.anchorDepthTest] sticker reads (ADR 0102),
+     * already captured; `null` when no sticker in [mapAnchored] reads it.
+     */
+    val anchorDepthTexture: Int? = null,
+) {
+    init {
+        require(anchorDepthTexture != null || mapAnchored.none { it.anchorDepthTest }) {
+            "an anchor-tested sticker needs the captured scene depth"
+        }
+    }
+}
 
 /**
  * Draws the map-anchored half of one frame's stickers through [pipeline], depth-tested and
@@ -489,8 +571,14 @@ internal class StickerWorld(
  * (ADR 0030 says so in as many words): it is the call actually holding that billboard fix up, and
  * every other map-regime pass sets the mask for itself for the same reason.
  *
- * The screen regime is drawn by `SceneContent.drawScreenStack`, not here, so this function neither
- * disables depth testing nor composites anything.
+ * **Except for an anchor-tested billboard (ADR 0102).** In a frame whose displaced ground writes depth
+ * (ADR 0039), removing the writes is no longer enough -- the ground *is* an occluder there -- so a
+ * sticker marked [ResolvedSticker.anchorDepthTest] is drawn with depth testing off, and its vertex
+ * stage drops the whole quad when [StickerWorld.anchorDepthTexture] says its anchor is hidden. Every
+ * other sticker in the run keeps the per-fragment test, and the test is on again when the pass ends.
+ *
+ * The screen regime is drawn by `SceneContent.drawScreenStack`, not here, so this function
+ * composites nothing.
  */
 internal fun drawStickers(binding: GlBinding, pipeline: StickerPipeline, world: StickerWorld) {
     if (world.mapAnchored.isEmpty()) return
@@ -498,15 +586,42 @@ internal fun drawStickers(binding: GlBinding, pipeline: StickerPipeline, world: 
     beginStickerPass(binding, pipeline)
     binding.enable(GL_DEPTH_TEST)
     binding.depthMask(false)
+    world.anchorDepthTexture?.let { texture ->
+        // ADR 0102: the captured depth on its own unit, with no sampler object a host left there.
+        binding.activeTexture(GL_TEXTURE0 + STICKER_ANCHOR_DEPTH_TEXTURE_UNIT)
+        binding.bindSampler(STICKER_ANCHOR_DEPTH_TEXTURE_UNIT, 0)
+        binding.bindTexture(GL_TEXTURE_2D, texture)
+        binding.activeTexture(GL_TEXTURE0)
+    }
     var currentBlend = BlendMode.OVER
+    var depthTested = true
     world.mapAnchored.forEach { sticker ->
         if (sticker.blend != currentBlend) {
             applyPremultipliedBlendMode(binding, sticker.blend)
             currentBlend = sticker.blend
         }
+        // ADR 0102: an anchor-tested billboard's visibility is its anchor's, decided in its vertex
+        // stage; testing its fragments against the displaced ground is the cut that ADR replaces.
+        val wantsDepthTest = !sticker.anchorDepthTest
+        if (wantsDepthTest != depthTested) {
+            if (wantsDepthTest) binding.enable(GL_DEPTH_TEST) else binding.disable(GL_DEPTH_TEST)
+            depthTested = wantsDepthTest
+        }
         drawOneSticker(binding, pipeline, sticker)
     }
+    if (!depthTested) binding.enable(GL_DEPTH_TEST)
     applyPremultipliedBlendMode(binding, BlendMode.OVER)
+}
+
+/**
+ * ADR 0102's two values for one draw through a program on [STICKER_VERTEX_SOURCE]: the unit the
+ * captured depth is on, and whether to read it. The unit is bound on every draw, test or not, because
+ * a sampler uniform left at its linked default of unit zero would share that unit with the image's
+ * sampler -- a different sampler type in the external-image program, which GL refuses to draw.
+ */
+private fun bindAnchorDepthTest(binding: GlBinding, samplerLocation: Int, testLocation: Int, enabled: Boolean) {
+    if (samplerLocation >= 0) binding.uniform1i(samplerLocation, STICKER_ANCHOR_DEPTH_TEXTURE_UNIT)
+    if (testLocation >= 0) binding.uniform1f(testLocation, if (enabled) 1f else 0f)
 }
 
 /**
@@ -564,6 +679,12 @@ internal fun drawOneSticker(binding: GlBinding, pipeline: StickerPipeline, stick
     if (pipeline.opacityUniformLocation >= 0) {
         binding.uniform1f(pipeline.opacityUniformLocation, sticker.opacity)
     }
+    bindAnchorDepthTest(
+        binding,
+        pipeline.anchorDepthUniformLocation,
+        pipeline.anchorDepthTestUniformLocation,
+        sticker.anchorDepthTest,
+    )
     binding.drawArrays(GL_TRIANGLE_STRIP, 0, 4)
 }
 
@@ -590,6 +711,12 @@ private fun drawOneExternalSticker(
     if (textureLocation >= 0) binding.uniform1i(textureLocation, 0)
     if (opacityLocation >= 0) binding.uniform1f(opacityLocation, sticker.opacity)
     if (transformLocation >= 0) binding.uniformMatrix4fv(transformLocation, 1, false, external.transform)
+    bindAnchorDepthTest(
+        binding,
+        program?.anchorDepthUniformLocation ?: pipeline.anchorDepthUniformLocation,
+        program?.anchorDepthTestUniformLocation ?: pipeline.anchorDepthTestUniformLocation,
+        sticker.anchorDepthTest,
+    )
     val target = when (external.target) {
         ExternalTextureTarget.TEXTURE_2D -> GL_TEXTURE_2D
         ExternalTextureTarget.EXTERNAL_OES -> GL_TEXTURE_EXTERNAL_OES
@@ -643,6 +770,12 @@ private fun drawOneConsumerSticker(
     if (consumer.groundPresentUniformLocation >= 0) {
         binding.uniform1f(consumer.groundPresentUniformLocation, if (shader.ground.present) 1f else 0f)
     }
+    bindAnchorDepthTest(
+        binding,
+        consumer.anchorDepthUniformLocation,
+        consumer.anchorDepthTestUniformLocation,
+        sticker.anchorDepthTest,
+    )
     bindConsumerValues(
         binding = binding,
         program = consumer,

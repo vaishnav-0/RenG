@@ -670,6 +670,56 @@ class SceneContentTest {
         )
     }
 
+    /**
+     * ADR 0102: in a displaced frame the scene's depth is copied after the model that wrote it and before
+     * the billboard run that reads it, the billboard is drawn with its anchor test on, and two runs with
+     * nothing writing depth between them share one copy. A flat frame given the same copy takes none.
+     */
+    @Test
+    fun aDisplacedFrameCopiesDepthForItsBillboardsAfterTheModelsThatWroteIt() {
+        val copy = StickerAnchorDepthTarget(framebuffer = 900, texture = 901, width = 800, height = 600)
+        fun drawn(displaced: Boolean): List<String> {
+            val binding = modelCapableBinding()
+            val scene = Scene(
+                outputPixelSize = OUTPUT_SIZE,
+                frameIndex = 0L,
+                stickers = listOf(SceneSticker(mapPlacement(), texture = 101), SceneSticker(mapPlacement(), texture = 102)),
+                groundTiles = listOf(
+                    if (displaced) {
+                        displacedGroundTile(canonicalX = 0, tileY = 0, texture = 303, demTexture = 77)
+                    } else {
+                        groundTile(canonicalX = 0, tileY = 0, texture = 303)
+                    },
+                ),
+                terrain = if (displaced) fixtureTerrain() else null,
+                models = listOf(sceneModel(indexCounts = listOf(OPAQUE_INDEX_COUNT))),
+                mapOrder = listOf(ModelAt(0), StickerAt(0), StickerAt(1)),
+            )
+            binding.log.clear()
+            SceneContent(
+                camera = topDownCamera(),
+                scene = scene,
+                stickerPipeline = newStickerPipeline(binding),
+                groundPipeline = newGroundPipeline(binding),
+                modelPipelines = newModelPipelines(binding),
+                surfaceFramebuffer = 5,
+                stickerAnchorDepth = copy,
+            ).draw(binding)
+            return binding.log.toList()
+        }
+
+        val log = drawn(displaced = true)
+        val blits = log.indices.filter { log[it].startsWith("blitFramebuffer(") }
+        assertEquals(1, blits.size, "one copy serves both sticker runs: $log")
+        assertTrue(log[blits[0]].endsWith(",${hex(GL_DEPTH_BUFFER_BIT)},${hex(GL_NEAREST)})"))
+        val lastModelWrite = log.lastIndexOf("depthMask(true)")
+        val firstStickerDraw = log.indexOfFirst { it.startsWith("drawArrays") }
+        assertTrue(blits[0] in lastModelWrite until firstStickerDraw, "the copy follows the model and precedes the stickers")
+        assertTrue(log.any { it == "bindTexture(${hex(GL_TEXTURE_2D)},901)" }, "the stickers read the copy")
+
+        assertTrue(drawn(displaced = false).none { it.startsWith("blitFramebuffer(") }, "a flat frame copies nothing")
+    }
+
     // --- ADR 0030: ground, geometries, models, then map-anchored stickers -------------------------
 
     /**

@@ -325,7 +325,10 @@ comparison is greater-or-equal, so a drawn thing at exactly the depth already dr
 than discarded; altitude-0 content over the ground is the ordinary case of that, and needs no tie-break of
 its own now that nothing on the map plane writes depth to tie with. A **Model** is a real occluder, so a
 screen-parallel billboard sharing space with one can still be cut along its own anchor row — the narrower
-form of a defect ADR 0027 closed against the ground, accepted deliberately by ADR 0030.
+form of a defect ADR 0027 closed against the ground, accepted deliberately by ADR 0030. In a frame whose
+displaced ground writes depth (ADR 0039) a billboard — a map-anchored Sticker with a `SCREEN` rotation — is
+instead drawn whole or not at all by the scene's depth at its anchor's pixel, with no per-fragment test
+(ADR 0102): terrain or a model at the anchor hides it, and nothing cuts it.
 _Avoid_: World mode, 3D mode, geo mode
 
 **Draw Regime**:
