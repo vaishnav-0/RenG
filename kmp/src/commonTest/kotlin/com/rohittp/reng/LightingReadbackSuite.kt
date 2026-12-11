@@ -298,6 +298,7 @@ private fun assertGlobeAndFlatAgreeAtTheSwitch(fixture: LightingFixture) {
     )
     val camera = Camera(25.0, 30.0, SWITCH_ZOOM, 20.0, 30.0)
     val globe = fixture.render(globePlan(fixture.nextFrameIndex(), camera, lighting))
+    val unlitGlobe = fixture.render(globePlan(fixture.nextFrameIndex(), camera, lighting = null))
     val flat = fixture.render(
         FramePlan(
             frameIndex = fixture.nextFrameIndex(),
@@ -316,11 +317,19 @@ private fun assertGlobeAndFlatAgreeAtTheSwitch(fixture: LightingFixture) {
     for (row in 8 until LIGHTING_READBACK_PIXELS - 8 step 18) {
         for (column in 8 until LIGHTING_READBACK_PIXELS - 8 step 18) {
             val onGlobe = globe.pixel(column, row)
+            val onUnlitGlobe = unlitGlobe.pixel(column, row)
             val onFlat = flat.pixel(column, row)
-            if (onGlobe.contentEquals(ABSENT) || onFlat.contentEquals(ABSENT)) {
-                // Ground coverage at the frame's edge is the culling's business, not the light's;
-                // it is counted and bounded below rather than letting it decide this case.
-                uncovered += "($column, $row) globe ${onGlobe.describe()} flat ${onFlat.describe()}"
+            if (onGlobe.contentEquals(ABSENT) || onUnlitGlobe.contentEquals(ABSENT) || onFlat.contentEquals(ABSENT)) {
+                // Known, and not the light's (ADR 0097, "Known"). On the Apple Software Renderer this
+                // pitched zoom-6 globe frame intermittently leaves the frame's left edge (column 8,
+                // rows 98/116/134) as the cleared sentinel, in a lit frame on one run and in the
+                // unlit frame -- `lighting = null`, rendered just after the lit one -- on another,
+                // while the lit frame beside it had ground; in other runs, six alternating unlit/lit
+                // renders all covered it. Edge coverage that comes and goes regardless of lighting is
+                // the globe ground's, so it is counted and bounded below rather than deciding this
+                // case, and the unlit frame's reading is printed beside it as continuing evidence.
+                uncovered += "($column, $row) globe ${onGlobe.describe()} unlit globe ${onUnlitGlobe.describe()} " +
+                    "flat ${onFlat.describe()}"
                 continue
             }
             for (channel in 0 until 3) worst = max(worst, abs(onGlobe[channel] - onFlat[channel]))
@@ -331,7 +340,7 @@ private fun assertGlobeAndFlatAgreeAtTheSwitch(fixture: LightingFixture) {
         }
     }
     println("RenG lighting readback: switch zoom $SWITCH_ZOOM worst globe/flat channel difference $worst over $samples pixels, green range $lowest..$highest")
-    if (uncovered.isNotEmpty()) println("RenG lighting readback: switch samples without ground in one mode: $uncovered")
+    if (uncovered.isNotEmpty()) println("RenG lighting readback: switch samples without ground in some frame: $uncovered")
     assertTrue(uncovered.size * 20 <= samples, "at most one sample in twenty may lack ground: ${uncovered.size} did")
     assertTrue(worst <= 4, "globe and flat frames must agree at the switch: worst channel difference $worst")
     assertTrue(visiblyLit * 2 >= samples, "the light must move most samples off the grey: $visiblyLit of $samples did")

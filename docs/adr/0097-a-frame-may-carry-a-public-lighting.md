@@ -63,3 +63,12 @@ Deliberately out of scope: depth (the globe still writes none unless terrain dis
 specular highlights, and water masks. Specular wants to know where water is, and the planned route is a
 second paired texture per tile, generalising ADR 0086's blend pairing, in the next cycle. Stickers and
 geometries stay unlit, for ADR 0026's reasons.
+
+**Known: intermittent globe edge coverage on the Apple Software Renderer.** While building this, a pitched
+zoom-6 globe frame on Apple's software rasteriser intermittently drew no ground at the frame's left edge,
+three sample pixels wide, leaving the clear colour. It is not the lighting: on one run the gap was in the lit
+frame, on the next in the unlit (`lighting = null`) frame rendered just after a lit frame that covered those
+pixels, and in other runs six alternating unlit and lit renders of the same camera all covered them; the M2
+GPU never showed it. `LightingReadbackSuite`'s switch case therefore tolerates one sample in twenty without
+ground and prints which frame lacked it. The cause, in globe ground coverage or tile residency, is not
+investigated here.
