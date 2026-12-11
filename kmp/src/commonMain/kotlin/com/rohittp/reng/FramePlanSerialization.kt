@@ -1126,6 +1126,7 @@ private class FramePlanSurrogate(
     @SerialName("lighting") val lighting: Lighting? = null,
     @SerialName("water") val water: WaterTreatment? = null,
     @SerialName("lines") val lines: List<Line3D> = emptyList(),
+    @SerialName("terrainExaggeration") val terrainExaggeration: Double? = null,
 )
 
 internal object FramePlanSerializer : KSerializer<FramePlan> {
@@ -1150,6 +1151,7 @@ internal object FramePlanSerializer : KSerializer<FramePlan> {
                 lighting = value.lighting,
                 water = value.water,
                 lines = value.lines,
+                terrainExaggeration = value.terrainExaggeration,
             ),
         )
     }
@@ -1171,6 +1173,7 @@ internal object FramePlanSerializer : KSerializer<FramePlan> {
             lighting = it.lighting,
             water = it.water,
             lines = it.lines,
+            terrainExaggeration = it.terrainExaggeration,
         )
     }
 }

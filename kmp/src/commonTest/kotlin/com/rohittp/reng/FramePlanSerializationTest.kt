@@ -154,6 +154,7 @@ class FramePlanSerializationTest {
                         width = LineWidth.Pixels(3.5),
                     ),
                 ),
+                terrainExaggeration = 32.5,
             )
         }
 
@@ -206,6 +207,8 @@ class FramePlanSerializationTest {
             "fadeStartZoom", "fadeEndZoom", "strength", "exponent", "red", "green", "blue",
             // WaterMask + Specular + WaterTreatment (ADR 0098)
             "waterMask", "resolution", "specular", "shininess", "water",
+            // ADR 0100
+            "terrainExaggeration",
             // Camera
             "latitude", "unwrappedLongitude", "zoom", "bearing", "pitch",
             // Placement
@@ -269,6 +272,7 @@ class FramePlanSerializationTest {
             "a water strength above one" to valid.replace("\"strength\":0.75", "\"strength\":1.75"),
             "a specular with no shininess" to valid.replace("\"shininess\":16.0", "\"shininess\":0.0"),
             "a negative specular" to valid.replace("\"strength\":0.35", "\"strength\":-0.35"),
+            "a negative terrain exaggeration" to valid.replace("\"terrainExaggeration\":32.5", "\"terrainExaggeration\":-32.5"),
             "limb darkening stronger than one" to valid.replace("\"strength\":0.4", "\"strength\":1.4"),
             "ground-relative altitude on a screen-anchored position" to
                 valid.replace("\"positionMode\":\"MAP\"", "\"positionMode\":\"SCREEN\""),

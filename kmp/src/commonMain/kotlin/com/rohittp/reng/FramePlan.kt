@@ -82,6 +82,27 @@ public class FramePlan(
      * Appended after [water] for the ABI reason [backdrop] records.
      */
     lines: List<Line3D> = emptyList(),
+    /**
+     * The terrain exaggeration this frame draws with (ADR 0100), or `null` for the style's own
+     * `terrain.exaggeration` -- what every frame written before this field existed means, and
+     * pixel-identical to it.
+     *
+     * **A per-frame value, so it may change on every frame for free.** It is a shader uniform and a
+     * multiplier on the CPU's elevation lookups, never an input to a tile, a DEM texture or a resource
+     * key, so a camera move that eases the exaggeration from 40 at a globe zoom to 2 close up
+     * rasterises and uploads nothing that a frame at a fixed exaggeration would not. It replaces the
+     * style's value everywhere this frame reads it: the ground's displacement in both projections,
+     * terrain shading's slopes, `GROUND_RELATIVE` placements and draped geometries, and label anchors.
+     *
+     * Finite and `>= 0`. **`0` flattens the ground but keeps the terrain**: the frame still acquires
+     * its DEM and draws the subdivided, displacing programs at zero height, so it is the picture of a
+     * flat DEM (ADR 0039's depth writes, the terrain granularity, and a `GROUND_RELATIVE` altitude that
+     * resolves against a surface at sea level rather than as `ABSOLUTE`), not the picture of a style
+     * with no `terrain` block. A frame whose style declares no terrain ignores it.
+     *
+     * Appended after [lines] for the ABI reason [backdrop] records.
+     */
+    terrainExaggeration: Double? = null,
 ) {
     public val frameIndex: Long
     public val camera: Camera
@@ -115,9 +136,13 @@ public class FramePlan(
     public val extendGroundPastPoles: Boolean?
     public val lighting: Lighting?
     public val water: WaterTreatment?
+    public val terrainExaggeration: Double?
 
     init {
         require(frameIndex >= 0L) { "frameIndex must be non-negative" }
+        require(terrainExaggeration == null || (terrainExaggeration.isFinite() && terrainExaggeration >= 0.0)) {
+            "a terrain exaggeration is finite and not negative"
+        }
         val validatedCamera = camera
         val validatedProjectionMode = projectionMode
         val stickerCopy = ArrayList(stickers)
@@ -140,6 +165,7 @@ public class FramePlan(
         this.extendGroundPastPoles = extendGroundPastPoles
         this.lighting = lighting
         this.water = water
+        this.terrainExaggeration = terrainExaggeration
     }
 
     override fun equals(other: Any?): Boolean =
@@ -158,7 +184,8 @@ public class FramePlan(
             extendGroundPastPoles == other.extendGroundPastPoles &&
             lighting == other.lighting &&
             water == other.water &&
-            lineSnapshot == other.lineSnapshot
+            lineSnapshot == other.lineSnapshot &&
+            terrainExaggeration == other.terrainExaggeration
 
     override fun hashCode(): Int {
         var result = frameIndex.hashCode()
@@ -176,6 +203,7 @@ public class FramePlan(
         result = 31 * result + lighting.hashCode()
         result = 31 * result + water.hashCode()
         result = 31 * result + lineSnapshot.hashCode()
+        result = 31 * result + terrainExaggeration.hashCode()
         return result
     }
 

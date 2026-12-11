@@ -192,6 +192,13 @@ internal fun geometryCellsPerSide(geometry: Geometry, camera: ResolvedGlobeCamer
  */
 internal fun interface GroundDrape {
     fun altitudeMetresAt(mercatorX: Double, mercatorY: Double): Double
+
+    /**
+     * An upper bound on [altitudeMetresAt] anywhere, or `0` for none known. The globe's visibility
+     * footprint widens its radial band by it, so a draped cell the raised ground lifts over the limb
+     * is not culled (ADR 0100). Overstating it costs only cells the ground's depth then hides.
+     */
+    val ceilingMetres: Double get() = 0.0
 }
 
 /**
@@ -369,6 +376,7 @@ internal fun geometryGrid(
         camera = camera,
         northAltitudeMetres = geometry.topLeft.z,
         southAltitudeMetres = geometry.bottomRight.z,
+        drapeCeilingMetres = drape?.ceilingMetres ?: 0.0,
     )
 
     return assembleGeometryGrid(
@@ -436,9 +444,19 @@ private fun geometryVisibilityFootprint(
     camera: ResolvedGlobeCamera,
     northAltitudeMetres: Double,
     southAltitudeMetres: Double,
+    /**
+     * How far a drape can raise the geometry above its declared altitudes (ADR 0100), `0` for an
+     * undraped one. Only the band's upper end is widened: it is the weak end, and a drape never lowers.
+     */
+    drapeCeilingMetres: Double = 0.0,
 ): GlobeGroundFootprint {
     val footprint = globeGroundFootprint(camera)
-    val scales = listOf(northAltitudeMetres, southAltitudeMetres)
+    val raised = if (drapeCeilingMetres > 0.0) {
+        listOf(maxOf(northAltitudeMetres, southAltitudeMetres) + drapeCeilingMetres)
+    } else {
+        emptyList()
+    }
+    val scales = (listOf(northAltitudeMetres, southAltitudeMetres) + raised)
         .map { 1.0 + it / WGS84_SEMI_MAJOR_AXIS_METRES }
         .filter { it.isFinite() && it > 0.0 }
         .map { 1.0 / it }

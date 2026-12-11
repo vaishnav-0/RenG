@@ -32,6 +32,26 @@ class FramePlanTest {
         assertEquals(emptyList(), plan.geometries)
         assertEquals(null, plan.bloom)
         assertEquals(null, plan.basemap)
+        assertEquals(null, plan.terrainExaggeration)
+    }
+
+    /** ADR 0100: a frame's exaggeration is finite and not negative, and it takes part in equality. */
+    @Test
+    fun terrainExaggerationValidatesAndParticipatesInEquality() {
+        for (refused in listOf(-0.5, -Double.MIN_VALUE, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            assertFailsWith<IllegalArgumentException>("an exaggeration of $refused was accepted") {
+                FramePlan(0, camera(), terrainExaggeration = refused)
+            }
+        }
+        assertEquals(0.0, FramePlan(0, camera(), terrainExaggeration = 0.0).terrainExaggeration)
+        assertEquals(40.0, FramePlan(0, camera(), terrainExaggeration = 40.0).terrainExaggeration)
+
+        val first = FramePlan(0, camera(), terrainExaggeration = 30.0)
+        val equal = FramePlan(0, camera(), terrainExaggeration = 30.0)
+        assertEquals(first, equal)
+        assertEquals(first.hashCode(), equal.hashCode())
+        assertNotEquals(first, FramePlan(0, camera(), terrainExaggeration = 2.5))
+        assertNotEquals(first, FramePlan(0, camera()))
     }
 
     /**

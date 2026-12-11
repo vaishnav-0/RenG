@@ -1161,7 +1161,7 @@ internal class RenGRenderer(
                     styleDigest = acquired.blendBasemapStyleDigest,
                 )
             }
-            val terrain = preparedTerrain(acquired)
+            val terrain = preparedTerrain(acquired, plan)
             // Engine-produced tiles are independently bounded during acquisition. As soon as their
             // exact retained byte arrays are available, charge them before building any more frame
             // payload so this frame cannot accumulate several admitted groups and fail only at handoff.
@@ -1770,7 +1770,7 @@ internal class RenGRenderer(
      * would make the frame's granularity fall back to the flat rule as a side effect of a coverage
      * gap, which is a different picture from the one the style asked for.
      */
-    private fun preparedTerrain(acquired: FrameAcquisition): PreparedTerrain? {
+    private fun preparedTerrain(acquired: FrameAcquisition, plan: FramePlan): PreparedTerrain? {
         val outcome = acquired.terrain as? TerrainAcquisitionOutcome.Acquired ?: return null
         val demTiles = LinkedHashMap<CanonicalBasemapTile, AcquiredDemTile>()
         outcome.requestedTiles.forEach { tile ->
@@ -1779,7 +1779,11 @@ internal class RenGRenderer(
         return PreparedTerrain(
             encoding = outcome.source.encoding,
             tileSizePx = outcome.source.tileSizePx,
-            exaggeration = acquired.terrainExaggeration,
+            // ADR 0100: the frame's own exaggeration, when it names one, replaces the style's here and
+            // therefore everywhere downstream -- the ground's uniform, the CPU surface that
+            // `GROUND_RELATIVE` content and label anchors ride, and the slopes terrain shading reads.
+            // It is chosen after acquisition, so nothing acquired, rasterised or keyed depends on it.
+            exaggeration = plan.terrainExaggeration ?: acquired.terrainExaggeration,
             demTiles = demTiles,
         )
     }

@@ -206,7 +206,9 @@ internal fun demDecodeCoefficients(encoding: DemEncoding): FloatArray {
  * What the shared elevation fetch needs that is the same for every tile in a frame: how to decode a
  * texel, how big the DEM's interior is, and how far to exaggerate what it says.
  *
- * [exaggeration] is the style's own `terrain.exaggeration`, honoured, finite and **unclamped**
+ * [exaggeration] is the frame's -- its `FramePlan.terrainExaggeration` when it names one (ADR 0100),
+ * finite and `>= 0`, uploaded per frame as this uniform and never baked into a DEM texture -- or
+ * otherwise the style's own `terrain.exaggeration`, honoured, finite and **unclamped**
  * (design section 10): Rentile ignores the property entirely, so RenG parses and owns it, and
  * `CONTEXT.md`'s house rule is that an out-of-domain value fails rather than being clamped or
  * wrapped. All six corpus styles declare `1`, which is exactly why no test may assert at 1 — the

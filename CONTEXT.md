@@ -534,7 +534,10 @@ _Avoid_: uniform preamble, injected include, varying, built-in attribute
 The elevation the ground is displaced by, decoded by RenG from the DEM tiles Rentile acquires for the
 style's `terrain` source. Terrain is **geometry, not appearance**: it moves the ground surface and
 nothing else. Relief shading is the style's business — a style that wants it declares a `hillshade`
-layer, which the engine draws into the tile image — with one exception, below.
+layer, which the engine draws into the tile image — with one exception, below. How far it is
+exaggerated is the style's `terrain.exaggeration` unless the frame names its own
+(`FramePlan.terrainExaggeration`, ADR 0100), which is a per-frame value: it changes no tile, DEM texture
+or key, so it may ease with the camera's zoom from frame to frame.
 _Avoid_: Elevation model, heightmap, DEM (that is the *source data*, not the drawn thing), relief,
 hillshade (that is a style layer type and means shading, not displacement).
 

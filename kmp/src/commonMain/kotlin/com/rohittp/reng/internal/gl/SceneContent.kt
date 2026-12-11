@@ -1495,10 +1495,13 @@ internal class SceneContent(
     private fun groundDrapeFor(geometry: Geometry): GroundDrape? {
         if (geometry.altitudeMode != AltitudeMode.GROUND_RELATIVE) return null
         val surface = groundSurface ?: return null
-        return GroundDrape { mercatorX, mercatorY ->
-            surface.elevationMetresAt(mercatorX, mercatorY, frameGroundCells)
-                ?.plus(GROUND_DRAPE_LIFT_METRES)
-                ?: 0.0
+        return object : GroundDrape {
+            override fun altitudeMetresAt(mercatorX: Double, mercatorY: Double): Double =
+                surface.elevationMetresAt(mercatorX, mercatorY, frameGroundCells)
+                    ?.plus(GROUND_DRAPE_LIFT_METRES)
+                    ?: 0.0
+
+            override val ceilingMetres: Double = surface.ceilingMetres + GROUND_DRAPE_LIFT_METRES
         }
     }
 

@@ -75,7 +75,11 @@ internal class GroundSurface(
     val lod: Int,
     /** The DEM source's interior edge length in texels, before padding. */
     val interiorSizePx: Int,
-    /** The style's `terrain.exaggeration`, applied here exactly as the vertex shader applies it. */
+    /**
+     * The frame's terrain exaggeration -- [com.rohittp.reng.FramePlan.terrainExaggeration] when the
+     * frame names one, otherwise the style's `terrain.exaggeration` (ADR 0100) -- applied here exactly
+     * as the vertex shader applies it.
+     */
     val exaggeration: Double,
     private val encoding: DemEncoding,
     tiles: Map<DemTileCoordinate, GroundSurfaceTile>,
@@ -91,6 +95,18 @@ internal class GroundSurface(
         require(lod in 0..MAXIMUM_GROUND_SURFACE_ZOOM) { "a ground surface sits at a real tile zoom" }
         require(interiorSizePx > 0) { "a DEM tile has a positive interior" }
     }
+
+    /**
+     * A ceiling on what [elevationMetresAt] can answer over real-world terrain: the highest summit on
+     * Earth, exaggerated as this surface exaggerates everything. It is a bound on the planet rather
+     * than on this frame's DEM, because reading every texel to find the frame's own maximum would cost
+     * a full pass over each DEM per frame; a DEM that encodes heights above Everest (a synthetic
+     * fixture) may exceed it. Zero for a non-positive exaggeration, where nothing rises.
+     *
+     * Read by the globe's geometry visibility footprint (ADR 0100), which must admit a draped cell
+     * that the raised ground lifts over the limb.
+     */
+    val ceilingMetres: Double get() = HIGHEST_SUMMIT_METRES * exaggeration.coerceAtLeast(0.0)
 
     /** True when no tile in this frame carries a DEM, so every lookup would answer `null` anyway. */
     val isEmpty: Boolean get() = tileSnapshot.isEmpty()
@@ -271,6 +287,9 @@ internal class GroundSurface(
 }
 
 private const val RGBA_CHANNELS: Int = 4
+
+/** Everest's 2020 survey height, rounded up to the metre: the highest ground any real DEM encodes. */
+private const val HIGHEST_SUMMIT_METRES: Double = 8_849.0
 
 /** `padDemTexture`'s own bound, restated here because a lookup outside it can address no tile. */
 private const val MAXIMUM_GROUND_SURFACE_ZOOM: Int = 30
