@@ -978,6 +978,133 @@ internal object LightingSerializer : KSerializer<Lighting> {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Line3D (ADR 0099)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A line width is a discriminated pair of shapes written flat, as a backdrop is: exactly one of
+ * `pixels` and `metres` is present, and the clamps travel only with `metres`.
+ */
+@Serializable
+@SerialName("LineWidth")
+private class LineWidthSurrogate(
+    @SerialName("pixels") val pixels: Double? = null,
+    @SerialName("metres") val metres: Double? = null,
+    @SerialName("minimumPixels") val minimumPixels: Double? = null,
+    @SerialName("maximumPixels") val maximumPixels: Double? = null,
+)
+
+internal object LineWidthSerializer : KSerializer<LineWidth> {
+    private val delegate = LineWidthSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: LineWidth) {
+        val surrogate = when (value) {
+            is LineWidth.Pixels -> LineWidthSurrogate(pixels = value.pixels)
+            is LineWidth.Metres -> LineWidthSurrogate(
+                metres = value.metres,
+                minimumPixels = value.minimumPixels,
+                maximumPixels = value.maximumPixels,
+            )
+        }
+        encoder.encodeSerializableValue(delegate, surrogate)
+    }
+    override fun deserialize(decoder: Decoder): LineWidth {
+        val it = decoder.decodeSerializableValue(delegate)
+        require((it.pixels == null) != (it.metres == null)) {
+            "a line width must carry exactly one of pixels or metres"
+        }
+        if (it.pixels != null) {
+            require(it.minimumPixels == null && it.maximumPixels == null) {
+                "a pixel line width carries no clamps"
+            }
+            return LineWidth.Pixels(it.pixels)
+        }
+        val metres = requireNotNull(it.metres)
+        return if (it.minimumPixels == null) {
+            LineWidth.Metres(metres, maximumPixels = it.maximumPixels)
+        } else {
+            LineWidth.Metres(metres, it.minimumPixels, it.maximumPixels)
+        }
+    }
+}
+
+@Serializable
+@SerialName("Line3D")
+private class Line3DSurrogate(
+    @SerialName("points") val points: List<Vector3>,
+    @SerialName("fragmentSource") val fragmentSource: String,
+    @SerialName("width") val width: LineWidth? = null,
+    @SerialName("altitudeMode") val altitudeMode: AltitudeMode = AltitudeMode.ABSOLUTE,
+    @SerialName("join") val join: LineJoin = LineJoin.MITER,
+    @SerialName("cap") val cap: LineCap = LineCap.BUTT,
+    @SerialName("uniforms") val uniforms: Map<String, ShaderValue> = emptyMap(),
+    @SerialName("textures") val textures: Map<String, ResourceLocator> = emptyMap(),
+    @SerialName("blend") val blend: BlendMode = BlendMode.OVER,
+    @SerialName("emissive") val emissive: Boolean = false,
+    @SerialName("bloomReach") val bloomReach: Float = 0f,
+    @SerialName("layer") val layer: Int = 0,
+)
+
+internal object Line3DSerializer : KSerializer<Line3D> {
+    private val delegate = Line3DSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: Line3D) {
+        encoder.encodeSerializableValue(
+            delegate,
+            Line3DSurrogate(
+                points = value.points,
+                fragmentSource = value.fragmentSource,
+                // The constructor's default is written as an absent key, as every other default is.
+                width = value.width.takeUnless { it == LineWidth.Pixels(DEFAULT_LINE_WIDTH_PIXELS) },
+                altitudeMode = value.altitudeMode,
+                join = value.join,
+                cap = value.cap,
+                uniforms = value.uniforms,
+                textures = value.textures,
+                blend = value.blend,
+                emissive = value.emissive,
+                bloomReach = value.bloomReach,
+                layer = value.layer,
+            ),
+        )
+    }
+    override fun deserialize(decoder: Decoder): Line3D {
+        val it = decoder.decodeSerializableValue(delegate)
+        // An absent width takes the constructor's own default rather than a second copy of it here.
+        return if (it.width == null) {
+            Line3D(
+                points = it.points,
+                fragmentSource = it.fragmentSource,
+                altitudeMode = it.altitudeMode,
+                join = it.join,
+                cap = it.cap,
+                uniforms = it.uniforms,
+                textures = it.textures,
+                blend = it.blend,
+                emissive = it.emissive,
+                bloomReach = it.bloomReach,
+                layer = it.layer,
+            )
+        } else {
+            Line3D(
+                points = it.points,
+                fragmentSource = it.fragmentSource,
+                width = it.width,
+                altitudeMode = it.altitudeMode,
+                join = it.join,
+                cap = it.cap,
+                uniforms = it.uniforms,
+                textures = it.textures,
+                blend = it.blend,
+                emissive = it.emissive,
+                bloomReach = it.bloomReach,
+                layer = it.layer,
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // FramePlan
 // ---------------------------------------------------------------------------------------------
 
@@ -998,6 +1125,7 @@ private class FramePlanSurrogate(
     @SerialName("extendGroundPastPoles") val extendGroundPastPoles: Boolean? = null,
     @SerialName("lighting") val lighting: Lighting? = null,
     @SerialName("water") val water: WaterTreatment? = null,
+    @SerialName("lines") val lines: List<Line3D> = emptyList(),
 )
 
 internal object FramePlanSerializer : KSerializer<FramePlan> {
@@ -1021,6 +1149,7 @@ internal object FramePlanSerializer : KSerializer<FramePlan> {
                 extendGroundPastPoles = value.extendGroundPastPoles,
                 lighting = value.lighting,
                 water = value.water,
+                lines = value.lines,
             ),
         )
     }
@@ -1041,6 +1170,7 @@ internal object FramePlanSerializer : KSerializer<FramePlan> {
             extendGroundPastPoles = it.extendGroundPastPoles,
             lighting = it.lighting,
             water = it.water,
+            lines = it.lines,
         )
     }
 }

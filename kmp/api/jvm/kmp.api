@@ -363,8 +363,8 @@ public final class com/rohittp/reng/ExternalTextureTarget : java/lang/Enum {
 
 public final class com/rohittp/reng/FramePlan {
 	public static final field Companion Lcom/rohittp/reng/FramePlan$Companion;
-	public fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;Lcom/rohittp/reng/WaterTreatment;)V
-	public synthetic fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;Lcom/rohittp/reng/WaterTreatment;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;Lcom/rohittp/reng/WaterTreatment;Ljava/util/List;)V
+	public synthetic fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;Lcom/rohittp/reng/WaterTreatment;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBackdrop ()Lcom/rohittp/reng/Backdrop;
 	public final fun getBasemap ()Lcom/rohittp/reng/BasemapSelection;
@@ -376,6 +376,7 @@ public final class com/rohittp/reng/FramePlan {
 	public final fun getFrameIndex ()J
 	public final fun getGeometries ()Ljava/util/List;
 	public final fun getLighting ()Lcom/rohittp/reng/Lighting;
+	public final fun getLines ()Ljava/util/List;
 	public final fun getModels ()Ljava/util/List;
 	public final fun getProjectionMode ()Lcom/rohittp/reng/ProjectionMode;
 	public final fun getStickers ()Ljava/util/List;
@@ -515,6 +516,86 @@ public final class com/rohittp/reng/LimbDarkening {
 
 public final class com/rohittp/reng/LimbDarkening$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/rohittp/reng/Line3D {
+	public static final field Companion Lcom/rohittp/reng/Line3D$Companion;
+	public static final field MAXIMUM_LINE_POINTS I
+	public fun <init> (Ljava/util/List;Ljava/lang/String;Lcom/rohittp/reng/LineWidth;Lcom/rohittp/reng/AltitudeMode;Lcom/rohittp/reng/LineJoin;Lcom/rohittp/reng/LineCap;Ljava/util/Map;Ljava/util/Map;Lcom/rohittp/reng/BlendMode;ZFI)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;Lcom/rohittp/reng/LineWidth;Lcom/rohittp/reng/AltitudeMode;Lcom/rohittp/reng/LineJoin;Lcom/rohittp/reng/LineCap;Ljava/util/Map;Ljava/util/Map;Lcom/rohittp/reng/BlendMode;ZFIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAltitudeMode ()Lcom/rohittp/reng/AltitudeMode;
+	public final fun getBlend ()Lcom/rohittp/reng/BlendMode;
+	public final fun getBloomReach ()F
+	public final fun getCap ()Lcom/rohittp/reng/LineCap;
+	public final fun getEmissive ()Z
+	public final fun getFragmentSource ()Ljava/lang/String;
+	public final fun getJoin ()Lcom/rohittp/reng/LineJoin;
+	public final fun getLayer ()I
+	public final fun getPoints ()Ljava/util/List;
+	public final fun getTextures ()Ljava/util/Map;
+	public final fun getUniforms ()Ljava/util/Map;
+	public final fun getWidth ()Lcom/rohittp/reng/LineWidth;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/rohittp/reng/Line3D$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/rohittp/reng/LineCap : java/lang/Enum {
+	public static final field BUTT Lcom/rohittp/reng/LineCap;
+	public static final field Companion Lcom/rohittp/reng/LineCap$Companion;
+	public static final field ROUND Lcom/rohittp/reng/LineCap;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/rohittp/reng/LineCap;
+	public static fun values ()[Lcom/rohittp/reng/LineCap;
+}
+
+public final class com/rohittp/reng/LineCap$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/rohittp/reng/LineJoin : java/lang/Enum {
+	public static final field BEVEL Lcom/rohittp/reng/LineJoin;
+	public static final field Companion Lcom/rohittp/reng/LineJoin$Companion;
+	public static final field MITER Lcom/rohittp/reng/LineJoin;
+	public static final field MITER_LIMIT D
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/rohittp/reng/LineJoin;
+	public static fun values ()[Lcom/rohittp/reng/LineJoin;
+}
+
+public final class com/rohittp/reng/LineJoin$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public abstract interface class com/rohittp/reng/LineWidth {
+	public static final field Companion Lcom/rohittp/reng/LineWidth$Companion;
+}
+
+public final class com/rohittp/reng/LineWidth$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/rohittp/reng/LineWidth$Metres : com/rohittp/reng/LineWidth {
+	public fun <init> (DDLjava/lang/Double;)V
+	public synthetic fun <init> (DDLjava/lang/Double;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaximumPixels ()Ljava/lang/Double;
+	public final fun getMetres ()D
+	public final fun getMinimumPixels ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/rohittp/reng/LineWidth$Pixels : com/rohittp/reng/LineWidth {
+	public fun <init> (D)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPixels ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/rohittp/reng/MetricReport {

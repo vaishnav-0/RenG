@@ -82,6 +82,7 @@ class DiagnosticsAndFailuresTest {
                 "responseBodyBytes", "resource", "animationSelector",
                 "shaderPair", "renderTarget", "preparedFrameCpuBytes",
                 "sticker.shader.fragmentSource", "sticker.shader.ground",
+                "line.latitude", "line.unwrappedLongitude", "line.altitude", "line.fragmentSource",
             ),
             DiagnosticField.entries.map { it.wireName },
         )

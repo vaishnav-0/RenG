@@ -34,6 +34,8 @@ internal class BloomResourceManager(
     internal fun resolveBloomResources(
         bloom: Bloom,
         emitters: List<Geometry>,
+        /** ADR 0099: whether an emissive `Line3D` in the frame has a positive reach. */
+        lineEmitterReaches: Boolean = false,
         profile: RenderContextProfile,
         depthRenderbuffer: Int,
         stagedDiagnostics: MutableList<Diagnostic>,
@@ -80,7 +82,7 @@ internal class BloomResourceManager(
             stagedDiagnostics += bloomUnavailableDiagnostic()
             return null
         }
-        if (bloomHasFarBand(bloom, emitters) &&
+        if (bloomHasFarBand(bloom, lineEmitterReaches || emitters.any { it.emissive && it.bloomReach > 0f }) &&
             ensureBloomReachTargets(binding, resources, checkNotNull(bloomFarBandLevel(bloom))) == null
         ) {
             stagedDiagnostics += bloomUnavailableDiagnostic()

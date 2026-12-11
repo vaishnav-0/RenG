@@ -11,6 +11,9 @@ internal sealed interface DrawnThingReference {
     data class ModelAt(val index: Int) : DrawnThingReference
 
     data class GeometryAt(val index: Int) : DrawnThingReference
+
+    /** ADR 0099: the n-th `Line3D`. Like a Geometry it has no Placement and is map-regime only. */
+    data class LineAt(val index: Int) : DrawnThingReference
 }
 
 internal data class ResolvedDrawnThing(
@@ -65,14 +68,22 @@ internal class FrameSpatialPlan(
         require(mapEntrySnapshot.all { it.placement.drawRegime == DrawRegime.MAP_OCCLUDED }) {
             "mapEntries must contain only map-occluded placements"
         }
-        require(mapEntrySnapshot.none { it.reference is DrawnThingReference.GeometryAt }) {
-            "mapEntries may not contain a Geometry, which has no Placement"
+        require(
+            mapEntrySnapshot.none {
+                it.reference is DrawnThingReference.GeometryAt || it.reference is DrawnThingReference.LineAt
+            },
+        ) {
+            "mapEntries may not contain a Geometry or a Line3D, which have no Placement"
         }
         require(screenEntrySnapshot.all { it.placement.drawRegime == DrawRegime.SCREEN_COMPOSITED }) {
             "screenEntries must contain only screen-composited placements"
         }
-        require(screenEntrySnapshot.none { it.reference is DrawnThingReference.GeometryAt }) {
-            "screenEntries may not contain a Geometry, which has no Placement"
+        require(
+            screenEntrySnapshot.none {
+                it.reference is DrawnThingReference.GeometryAt || it.reference is DrawnThingReference.LineAt
+            },
+        ) {
+            "screenEntries may not contain a Geometry or a Line3D, which have no Placement"
         }
         for (index in 1 until screenEntrySnapshot.size) {
             require(
@@ -150,6 +161,7 @@ private val DrawnThingReference.typeOrder: Int
         is DrawnThingReference.StickerAt -> 0
         is DrawnThingReference.ModelAt -> 1
         is DrawnThingReference.GeometryAt -> 2
+        is DrawnThingReference.LineAt -> 3
     }
 
 private val DrawnThingReference.sourceIndex: Int
@@ -157,9 +169,16 @@ private val DrawnThingReference.sourceIndex: Int
         is DrawnThingReference.StickerAt -> index
         is DrawnThingReference.ModelAt -> index
         is DrawnThingReference.GeometryAt -> index
+        is DrawnThingReference.LineAt -> index
     }
 
-/** ADR 0096's one draw order for the map regime; geometries remain outside placement entries. */
+/**
+ * ADR 0096's one draw order for the map regime; geometries and lines remain outside placement entries.
+ *
+ * ADR 0099 places a `Line3D` between the Geometries and the Models of its layer: a line is flat consumer
+ * content that writes no depth, as a Geometry is, so it goes with them, and after them so that adding
+ * lines to a frame moves no existing tie.
+ */
 internal fun mergedMapOrder(
     plan: FramePlan,
     mapEntries: List<ResolvedDrawnThing>,
@@ -167,21 +186,25 @@ internal fun mergedMapOrder(
     val stickers = plan.stickers
     val models = plan.models
     val geometries = plan.geometries
-    val references = ArrayList<DrawnThingReference>(mapEntries.size + geometries.size)
+    val lines = plan.linesForCore()
+    val references = ArrayList<DrawnThingReference>(mapEntries.size + geometries.size + lines.size)
     references += mapEntries.map(ResolvedDrawnThing::reference)
     references += geometries.indices.map { DrawnThingReference.GeometryAt(it) }
+    references += lines.indices.map { DrawnThingReference.LineAt(it) }
     references.sortWith(
         compareBy<DrawnThingReference> {
             when (it) {
                 is DrawnThingReference.GeometryAt -> geometries[it.index].layer
+                is DrawnThingReference.LineAt -> lines[it.index].layer
                 is DrawnThingReference.ModelAt -> models[it.index].layer
                 is DrawnThingReference.StickerAt -> stickers[it.index].layer
             }
         }.thenBy {
             when (it) {
                 is DrawnThingReference.GeometryAt -> 0
-                is DrawnThingReference.ModelAt -> 1
-                is DrawnThingReference.StickerAt -> 2
+                is DrawnThingReference.LineAt -> 1
+                is DrawnThingReference.ModelAt -> 2
+                is DrawnThingReference.StickerAt -> 3
             }
         }.thenBy { it.sourceIndex },
     )

@@ -133,6 +133,27 @@ class FramePlanSerializationTest {
                     specular = Specular(strength = 0.35f, shininess = 16f),
                 ),
                 water = WaterTreatment(red = 0.05f, green = 0.2f, blue = 0.45f, strength = 0.75f),
+                lines = listOf(
+                    Line3D(
+                        points = listOf(Vector3(40.5, -73.75, 0.0), Vector3(45.0, -30.0, 9000.0), Vector3(51.5, -0.25, 12.5)),
+                        fragmentSource = "#version 300 es\nout vec4 c;\nvoid main() { c = vec4(rengLineT); }\n",
+                        width = LineWidth.Metres(metres = 1500.0, minimumPixels = 1.5, maximumPixels = 24.0),
+                        altitudeMode = AltitudeMode.GROUND_RELATIVE,
+                        join = LineJoin.BEVEL,
+                        cap = LineCap.ROUND,
+                        uniforms = mapOf("uProgress" to ShaderValue.Vec2(0.625f, 0.25f)),
+                        textures = mapOf("uDash" to ResourceLocator("texture://dash.png")),
+                        blend = BlendMode.ADDITIVE,
+                        emissive = true,
+                        bloomReach = 0.5f,
+                        layer = 11,
+                    ),
+                    Line3D(
+                        points = listOf(Vector3(1.0, 2.0, 3.0), Vector3(4.0, 5.0, 6.0)),
+                        fragmentSource = "#version 300 es\nout vec4 c;\nvoid main() { c = vec4(1.0); }\n",
+                        width = LineWidth.Pixels(3.5),
+                    ),
+                ),
             )
         }
 
@@ -154,6 +175,7 @@ class FramePlanSerializationTest {
             .replace(",\"layer\":7", "")
             .replace(",\"layer\":8", "")
             .replace(",\"layer\":9", "")
+            .replace(",\"layer\":11", "")
         assertTrue("\"layer\"" !in olderDocument)
 
         val decoded = json.decodeFromString(FramePlan.serializer(), olderDocument)
@@ -213,6 +235,8 @@ class FramePlanSerializationTest {
             "vertexSource", "fragmentSource",
             // ShaderValue
             "w", "elements",
+            // Line3D + LineWidth (ADR 0099)
+            "lines", "points", "width", "join", "cap", "pixels", "metres", "minimumPixels", "maximumPixels",
         )
         for (key in expectedKeys) {
             assertTrue("\"$key\"" in document, "no `$key` in the encoded plan")

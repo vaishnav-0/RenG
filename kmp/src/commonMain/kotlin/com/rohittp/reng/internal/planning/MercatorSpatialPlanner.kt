@@ -12,6 +12,8 @@ import com.rohittp.reng.internal.DiagnosticField
 import com.rohittp.reng.internal.failure.FailureDescriptor
 import com.rohittp.reng.internal.failureContextDiagnostic
 import com.rohittp.reng.internal.projection.ClosedMercatorFootprint
+import com.rohittp.reng.internal.projection.GeographicPosition
+import com.rohittp.reng.internal.projection.validateMercatorLinePosition
 import com.rohittp.reng.internal.projection.ResolvedMercatorCamera
 import com.rohittp.reng.internal.projection.clippedPhysicalPixelFootprint
 import com.rohittp.reng.internal.projection.resolveMercatorCamera
@@ -119,6 +121,7 @@ internal fun planMercatorSpatial(
     // rectangle is deliberately not resolved: one the camera cannot carry degrades that sticker to
     // no ground at draw rather than failing the frame.
     checkStickerShaderSources(plan, shaderProfileMemo)?.let { return it }
+    checkLines(plan, shaderProfileMemo)?.let { return it }
 
     return SpatialOutcome.Success(
         FrameSpatialPlan(
@@ -185,6 +188,35 @@ internal fun checkStickerShaderSources(plan: FramePlan, shaderProfileMemo: Shade
                     diagnostic = failureContextDiagnostic(
                         stage = PipelineStage.FRAME_PLANNING,
                         fieldName = DiagnosticField.STICKER_SHADER_FRAGMENT_SOURCE,
+                    ),
+                ),
+            )
+        }
+    }
+    return null
+}
+
+/**
+ * ADR 0099: every `Line3D` point is a position both projections can carry -- the Mercator latitude limit
+ * and world-copy bounds a Geometry corner meets, under the line's own diagnostic fields -- and every
+ * line program is a Shader Profile without `#extension`, for a sticker program's reason. Both modes run
+ * the same check, so a line fails identically under either, and fails here rather than at draw.
+ */
+internal fun checkLines(plan: FramePlan, shaderProfileMemo: ShaderProfileMemo): SpatialOutcome.Failure? {
+    for (line in plan.linesForCore()) {
+        for (point in line.pointsForCore()) {
+            val outcome = validateMercatorLinePosition(GeographicPosition(point.x, point.y, point.z))
+            if (outcome is SpatialOutcome.Failure) return outcome
+        }
+        val source = line.fragmentSource
+        if (shaderProfileMemo.profileOf(source) == null || containsExtensionDirective(source)) {
+            return SpatialOutcome.Failure(
+                FailureDescriptor(
+                    code = RenGErrorCode.INVALID_VALUE,
+                    stage = PipelineStage.FRAME_PLANNING,
+                    diagnostic = failureContextDiagnostic(
+                        stage = PipelineStage.FRAME_PLANNING,
+                        fieldName = DiagnosticField.LINE_FRAGMENT_SOURCE,
                     ),
                 ),
             )

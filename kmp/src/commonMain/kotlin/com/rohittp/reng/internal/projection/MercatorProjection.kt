@@ -75,6 +75,10 @@ internal fun validateMercatorMapPosition(position: GeographicPosition): SpatialO
 internal fun validateMercatorGeometryPosition(position: GeographicPosition): SpatialOutcome<MercatorPosition> =
     validateMercatorPosition(position, MercatorPositionFields.Geometry)
 
+/** One `Line3D` point, by the rules a Geometry corner meets, failing under the line's own fields (ADR 0099). */
+internal fun validateMercatorLinePosition(position: GeographicPosition): SpatialOutcome<MercatorPosition> =
+    validateMercatorPosition(position, MercatorPositionFields.Line)
+
 internal fun wgs84LocalFrame(position: GeographicPosition): Wgs84LocalFrame {
     val latitudeRadians = position.latitude.degreesToRadians()
     val longitudeRadians = canonicalWgs84LongitudeDegrees(position.unwrappedLongitude).degreesToRadians()
@@ -173,5 +177,10 @@ private enum class MercatorPositionFields(
         latitude = DiagnosticField.GEOMETRY_LATITUDE,
         unwrappedLongitude = DiagnosticField.GEOMETRY_UNWRAPPED_LONGITUDE,
         altitude = DiagnosticField.GEOMETRY_ALTITUDE,
+    ),
+    Line(
+        latitude = DiagnosticField.LINE_LATITUDE,
+        unwrappedLongitude = DiagnosticField.LINE_UNWRAPPED_LONGITUDE,
+        altitude = DiagnosticField.LINE_ALTITUDE,
     ),
 }

@@ -387,6 +387,15 @@ internal class FramePlanningCore(
                 external(locator, ResourceClass.MODEL_TEXTURE)
             }
         }
+        // ADR 0099: a line program's textures are consumer data exactly as a sticker program's are, and
+        // traverse the same way -- MODEL_TEXTURE, name order, re-derived by locator rather than read back
+        // by position. Its program does not traverse, for the backdrop's reason: `geometryPrograms` is
+        // paired with the planned geometries by index.
+        for (line in plan.linesForCore()) {
+            for ((_, locator) in line.textures.entries.sortedBy { it.key }) {
+                external(locator, ResourceClass.MODEL_TEXTURE)
+            }
+        }
         return references
     }
 }
@@ -410,6 +419,10 @@ private fun requireShaderNamesAreUnicodeScalars(plan: FramePlan) {
     for (geometry in plan.geometriesForCore()) {
         requireNamesAreUnicodeScalars(geometry.uniforms.keys)
         requireNamesAreUnicodeScalars(geometry.textures.keys)
+    }
+    for (line in plan.linesForCore()) {
+        requireNamesAreUnicodeScalars(line.uniforms.keys)
+        requireNamesAreUnicodeScalars(line.textures.keys)
     }
     val backdrop = plan.backdropForCore()
     if (backdrop is Backdrop.Shader) {

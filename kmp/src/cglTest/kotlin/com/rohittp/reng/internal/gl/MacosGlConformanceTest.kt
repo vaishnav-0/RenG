@@ -15,6 +15,8 @@ import com.rohittp.reng.runLayerOrderReadbackSuite
 import com.rohittp.reng.LIGHTING_READBACK_PIXELS
 import com.rohittp.reng.WATER_READBACK_PIXELS
 import com.rohittp.reng.runLightingReadbackSuite
+import com.rohittp.reng.LINE_READBACK_PIXELS
+import com.rohittp.reng.runLine3DReadbackSuite
 import com.rohittp.reng.runWaterReadbackSuite
 import com.rohittp.reng.BLOOM_READBACK_PIXELS
 import com.rohittp.reng.runBloomReadbackSuite
@@ -512,6 +514,25 @@ class MacosGlConformanceTest {
                 binding.viewport(0, 0, LIGHTING_READBACK_PIXELS, LIGHTING_READBACK_PIXELS)
                 binding.scissor(0, 0, LIGHTING_READBACK_PIXELS, LIGHTING_READBACK_PIXELS)
                 runLightingReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+            } finally {
+                fixture.destroy()
+            }
+        }
+    }
+
+    /** ADR 0099's gate: a frame's `Line3D`, on both Apple rasterisers. */
+    @Test fun theLine3DReadbackSuitePassesOnBothAppleRasterisers() {
+        listOf(MacosGlRenderer.DEFAULT, MacosGlRenderer.SOFTWARE).forEach { glRenderer ->
+            val fixture = CglCoreProfileContext.createOrNull(glRenderer)
+            if (fixture == null) {
+                println("RenG line readback: skipped, $glRenderer is unavailable on this machine")
+                return@forEach
+            }
+            try {
+                val binding = bindOrFail()
+                binding.viewport(0, 0, LINE_READBACK_PIXELS, LINE_READBACK_PIXELS)
+                binding.scissor(0, 0, LINE_READBACK_PIXELS, LINE_READBACK_PIXELS)
+                runLine3DReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
             } finally {
                 fixture.destroy()
             }

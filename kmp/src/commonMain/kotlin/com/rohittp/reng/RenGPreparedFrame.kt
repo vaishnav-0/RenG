@@ -62,6 +62,8 @@ internal class RenGPreparedFrame(
     internal val blendBasemapStyleDigest: String? = null,
     stickers: List<PreparedSticker>,
     geometries: List<PreparedGeometry>,
+    /** ADR 0099's lines, uniforms and textures snapshotted as a Geometry's are. */
+    lines: List<PreparedLine> = emptyList(),
     /**
      * This frame's models, each already decoded, posed and skinned for exactly this frame — see
      * [PreparedModel] for why every one of those derivations happened during `prepare()` rather than
@@ -174,6 +176,7 @@ internal class RenGPreparedFrame(
 ) : PreparedFrame {
     private var stickerSnapshot: List<PreparedSticker> = ArrayList(stickers)
     private var geometrySnapshot: List<PreparedGeometry> = ArrayList(geometries)
+    private var lineSnapshot: List<PreparedLine> = ArrayList(lines)
     private var modelSnapshot: List<PreparedModel> = ArrayList(models)
     private var basemapTileSnapshot: List<RenderedBasemapTile> = ArrayList(basemapTiles)
     private var groundInstanceSnapshot: List<PreparedGroundInstance> = ArrayList(groundInstances)
@@ -212,6 +215,7 @@ internal class RenGPreparedFrame(
     // a reader that outlives a close keeps the contents it read, exactly as a copy would.
     internal val stickers: List<PreparedSticker> get() = ownershipLock.withLock { stickerSnapshot }
     internal val geometries: List<PreparedGeometry> get() = ownershipLock.withLock { geometrySnapshot }
+    internal val lines: List<PreparedLine> get() = ownershipLock.withLock { lineSnapshot }
     internal val models: List<PreparedModel> get() = ownershipLock.withLock { modelSnapshot }
     internal val basemapTiles: List<RenderedBasemapTile> get() = ownershipLock.withLock { basemapTileSnapshot }
     internal val groundInstances: List<PreparedGroundInstance> get() = ownershipLock.withLock {
@@ -269,6 +273,7 @@ internal class RenGPreparedFrame(
     internal fun clearHeavyweightContent() = ownershipLock.withLock {
         stickerSnapshot = emptyList()
         geometrySnapshot = emptyList()
+        lineSnapshot = emptyList()
         modelSnapshot = emptyList()
         basemapTileSnapshot = emptyList()
         groundInstanceSnapshot = emptyList()

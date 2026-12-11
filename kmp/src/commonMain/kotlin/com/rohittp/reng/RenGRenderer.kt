@@ -71,7 +71,10 @@ import com.rohittp.reng.internal.gl.SceneGeometry
 import com.rohittp.reng.internal.gl.SceneGroundTile
 import com.rohittp.reng.internal.gl.SceneModel
 import com.rohittp.reng.internal.gl.SceneSticker
+import com.rohittp.reng.internal.gl.SceneLine
 import com.rohittp.reng.internal.gl.SceneStickerShader
+import com.rohittp.reng.internal.gl.LinePipelineResult
+import com.rohittp.reng.internal.gl.createLinePipeline
 import com.rohittp.reng.internal.gl.ResolvedExternalSticker
 import com.rohittp.reng.internal.gl.SceneTerrain
 import com.rohittp.reng.internal.gl.SceneTileDem
@@ -83,6 +86,7 @@ import com.rohittp.reng.internal.gl.TextureSamplerState
 import com.rohittp.reng.internal.gl.UploadedPrimitive
 import com.rohittp.reng.internal.gl.buildGroundEdgeStrips
 import com.rohittp.reng.internal.gl.composeBackdropInverseViewProjection
+import com.rohittp.reng.internal.gl.consumerLineShaderPair
 import com.rohittp.reng.internal.gl.consumerStickerShaderPair
 import com.rohittp.reng.internal.gl.createConsumerBackdropPipeline
 import com.rohittp.reng.internal.gl.createConsumerStickerPipeline
@@ -821,6 +825,14 @@ internal class RenGRenderer(
                         )
                     }
                 }
+                // ADR 0099: a line program shares the same residency too.
+                plan.linesForCore().forEach { line ->
+                    add(
+                        geometryKeyDeriver
+                            .internalPipeline(InternalPipelineRole.CONSUMER_LINE, consumerLineShaderPair(line.fragmentSource))
+                            .key,
+                    )
+                }
             }
             if (consumerPipelineKeys.size > configuration.maximumConsumerPipelinesPerFrame) {
                 throw renGFailure(
@@ -1018,11 +1030,20 @@ internal class RenGRenderer(
                         .orEmpty()
                 }
 
+            // ADR 0099: a line program's consumer textures, recomputed per line in name order for the
+            // same reason.
+            val lineTextureReferences: List<List<Pair<String, StaticResourceReference.External>>> =
+                plan.linesForCore().map { line ->
+                    line.textures.entries.sortedBy { it.key }
+                        .map { (name, locator) -> name to externalImageReference(locator) }
+                }
+
             // Every image consumer except Geometry decodes in prepare and reads `decodedByKey`, so every one
             // of them belongs in this one list: imageReferences and the eager keys below are both built from
             // it, and a consumer added here can never be left out of the eager set (ADR 0088).
             val eagerlyDecodedImageReferences = stickerImageReferences +
                 stickerShaderTextureReferences.flatten().map { it.second } +
+                lineTextureReferences.flatten().map { it.second } +
                 listOfNotNull(backdropReference) +
                 backdropTextureReferences.map { it.second } +
                 modelTextureReferences.filterNotNull()
@@ -1280,6 +1301,22 @@ internal class RenGRenderer(
                 )
             }
 
+            val lines = plan.linesForCore().mapIndexed { index, line ->
+                PreparedLine(
+                    line = line,
+                    uniformsSnapshot = line.uniforms.toMap(),
+                    consumerTextures = lineTextureReferences[index].associate { (name, texture) ->
+                        name to PreparedGeometryTexture(
+                            resourceKey = texture.resourceKey,
+                            generationId = generationIdFor(texture.resourceKey),
+                            image = requireNotNull(decodedByKey[texture.resourceKey]) {
+                                "a successful line acquisition must decode every traversed image"
+                            },
+                        )
+                    },
+                )
+            }
+
             // Every model-shaped derivation happens right here, synchronously, before this suspend
             // function returns: decode, selector resolution, sampling, node composition and the joint
             // palettes. See [PreparedModel] for why the animation pose in particular cannot be left
@@ -1403,6 +1440,7 @@ internal class RenGRenderer(
                 blendBasemapStyleDigest = acquired.blendBasemapStyleDigest,
                 stickers = stickers,
                 geometries = geometries,
+                lines = lines,
                 models = models,
                 basemapTiles = acquired.basemapTiles,
                 groundInstances = groundInstances,
@@ -1665,6 +1703,7 @@ internal class RenGRenderer(
         val selectedLod = groundSelectedLod ?: return null
         val ridesTheGround = hasLabelCandidates ||
             plan.geometries.any { it.altitudeMode == AltitudeMode.GROUND_RELATIVE } ||
+            plan.linesForCore().any { it.altitudeMode == AltitudeMode.GROUND_RELATIVE } ||
             plan.stickers.any { it.placement.altitudeMode == AltitudeMode.GROUND_RELATIVE } ||
             planModels.any { it.placement.altitudeMode == AltitudeMode.GROUND_RELATIVE }
         if (!ridesTheGround) return null
@@ -3305,6 +3344,37 @@ internal class RenGRenderer(
             )
         }
 
+        // ADR 0099. Leased and memoised by source as a sticker program is; textures uploaded the same way.
+        val sceneLines = ArrayList<SceneLine>(frame.lines.size)
+        for (preparedLine in frame.lines) {
+            val line = preparedLine.line
+            val key = geometryKeyDeriver
+                .internalPipeline(InternalPipelineRole.CONSUMER_LINE, consumerLineShaderPair(line.fragmentSource))
+                .key
+            val pipelineLease = consumerPipelines.leaseLine(key) ?: when (
+                val result = createLinePipeline(binding, profile.dialect, programs, line.fragmentSource, geometryKeyDeriver)
+            ) {
+                is LinePipelineResult.Created -> consumerPipelines.registerLine(result.pipeline)
+                is LinePipelineResult.Failed -> return result.failure
+            }
+            consumerPipelineLeases += pipelineLease
+            sceneLines += SceneLine(
+                line = line,
+                pipeline = pipelineLease.value,
+                consumerUniforms = preparedLine.uniformsSnapshot,
+                consumerTextures = preparedLine.consumerTextures.mapValues { (_, consumerTexture) ->
+                    contentTextures.cachedTexture(
+                        key = consumerTexture.resourceKey,
+                        generationId = consumerTexture.generationId,
+                        image = consumerTexture.image,
+                        content = TextureContent.DATA,
+                        leases = gpuAllocationLeases,
+                        binding = binding,
+                    )
+                },
+            )
+        }
+
         val preparedModels = frame.models
         val sceneModels = ArrayList<SceneModel>(preparedModels.size)
         for (preparedModel in preparedModels) {
@@ -3338,14 +3408,16 @@ internal class RenGRenderer(
             mapOrder = frame.mapOrder,
             screenOrder = frame.screenOrder,
             completeMapOrder = true,
+            lines = sceneLines,
         )
         val frameBloom = frame.bloom
         val resolvedBloomResources = if (
-            frameBloom != null && sceneGeometries.any { it.geometry.emissive }
+            frameBloom != null && (sceneGeometries.any { it.geometry.emissive } || sceneLines.any { it.line.emissive })
         ) {
             bloomResourceManager.resolveBloomResources(
                 bloom = frameBloom,
                 emitters = sceneGeometries.map { it.geometry },
+                lineEmitterReaches = sceneLines.any { it.line.emissive && it.line.bloomReach > 0f },
                 profile = profile,
                 depthRenderbuffer = surface.depthRenderbuffer,
                 stagedDiagnostics = stagedDiagnostics,

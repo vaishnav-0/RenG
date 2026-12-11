@@ -61,6 +61,12 @@ internal enum class InternalPipelineRole(internal val wireValue: Int) {
      * RenG's own sticker program. Appended so no existing identity moves.
      */
     CONSUMER_STICKER(16),
+
+    /**
+     * ADR 0099's consumer line programs, keyed by RenG's line vertex stage and the consumer's fragment
+     * source, on [CONSUMER_STICKER]'s reasoning. Appended so no existing identity moves.
+     */
+    CONSUMER_LINE(17),
 }
 
 /**

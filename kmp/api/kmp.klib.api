@@ -101,6 +101,41 @@ final enum class com.rohittp.reng/ExternalTextureTarget : kotlin/Enum<com.rohitt
     final fun values(): kotlin/Array<com.rohittp.reng/ExternalTextureTarget> // com.rohittp.reng/ExternalTextureTarget.values|values#static(){}[0]
 }
 
+final enum class com.rohittp.reng/LineCap : kotlin/Enum<com.rohittp.reng/LineCap> { // com.rohittp.reng/LineCap|null[0]
+    enum entry BUTT // com.rohittp.reng/LineCap.BUTT|null[0]
+    enum entry ROUND // com.rohittp.reng/LineCap.ROUND|null[0]
+
+    final val entries // com.rohittp.reng/LineCap.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.rohittp.reng/LineCap> // com.rohittp.reng/LineCap.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.rohittp.reng/LineCap // com.rohittp.reng/LineCap.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.rohittp.reng/LineCap> // com.rohittp.reng/LineCap.values|values#static(){}[0]
+
+    final object Companion : kotlinx.serialization.internal/SerializerFactory { // com.rohittp.reng/LineCap.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/LineCap> // com.rohittp.reng/LineCap.Companion.serializer|serializer(){}[0]
+        final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // com.rohittp.reng/LineCap.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
+    }
+}
+
+final enum class com.rohittp.reng/LineJoin : kotlin/Enum<com.rohittp.reng/LineJoin> { // com.rohittp.reng/LineJoin|null[0]
+    enum entry BEVEL // com.rohittp.reng/LineJoin.BEVEL|null[0]
+    enum entry MITER // com.rohittp.reng/LineJoin.MITER|null[0]
+
+    final val entries // com.rohittp.reng/LineJoin.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.rohittp.reng/LineJoin> // com.rohittp.reng/LineJoin.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.rohittp.reng/LineJoin // com.rohittp.reng/LineJoin.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.rohittp.reng/LineJoin> // com.rohittp.reng/LineJoin.values|values#static(){}[0]
+
+    final object Companion : kotlinx.serialization.internal/SerializerFactory { // com.rohittp.reng/LineJoin.Companion|null[0]
+        final const val MITER_LIMIT // com.rohittp.reng/LineJoin.Companion.MITER_LIMIT|{}MITER_LIMIT[0]
+            final fun <get-MITER_LIMIT>(): kotlin/Double // com.rohittp.reng/LineJoin.Companion.MITER_LIMIT.<get-MITER_LIMIT>|<get-MITER_LIMIT>(){}[0]
+
+        final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/LineJoin> // com.rohittp.reng/LineJoin.Companion.serializer|serializer(){}[0]
+        final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // com.rohittp.reng/LineJoin.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
+    }
+}
+
 final enum class com.rohittp.reng/PipelineStage : kotlin/Enum<com.rohittp.reng/PipelineStage> { // com.rohittp.reng/PipelineStage|null[0]
     enum entry BASEMAP_RENDER // com.rohittp.reng/PipelineStage.BASEMAP_RENDER|null[0]
     enum entry CONFIGURATION // com.rohittp.reng/PipelineStage.CONFIGURATION|null[0]
@@ -476,6 +511,39 @@ sealed interface com.rohittp.reng/LightAnchor { // com.rohittp.reng/LightAnchor|
     final object Companion : kotlinx.serialization.internal/SerializerFactory { // com.rohittp.reng/LightAnchor.Companion|null[0]
         final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/LightAnchor> // com.rohittp.reng/LightAnchor.Companion.serializer|serializer(){}[0]
         final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // com.rohittp.reng/LightAnchor.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
+    }
+}
+
+sealed interface com.rohittp.reng/LineWidth { // com.rohittp.reng/LineWidth|null[0]
+    final class Metres : com.rohittp.reng/LineWidth { // com.rohittp.reng/LineWidth.Metres|null[0]
+        constructor <init>(kotlin/Double, kotlin/Double = ..., kotlin/Double? = ...) // com.rohittp.reng/LineWidth.Metres.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double?){}[0]
+
+        final val maximumPixels // com.rohittp.reng/LineWidth.Metres.maximumPixels|{}maximumPixels[0]
+            final fun <get-maximumPixels>(): kotlin/Double? // com.rohittp.reng/LineWidth.Metres.maximumPixels.<get-maximumPixels>|<get-maximumPixels>(){}[0]
+        final val metres // com.rohittp.reng/LineWidth.Metres.metres|{}metres[0]
+            final fun <get-metres>(): kotlin/Double // com.rohittp.reng/LineWidth.Metres.metres.<get-metres>|<get-metres>(){}[0]
+        final val minimumPixels // com.rohittp.reng/LineWidth.Metres.minimumPixels|{}minimumPixels[0]
+            final fun <get-minimumPixels>(): kotlin/Double // com.rohittp.reng/LineWidth.Metres.minimumPixels.<get-minimumPixels>|<get-minimumPixels>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/LineWidth.Metres.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.rohittp.reng/LineWidth.Metres.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.rohittp.reng/LineWidth.Metres.toString|toString(){}[0]
+    }
+
+    final class Pixels : com.rohittp.reng/LineWidth { // com.rohittp.reng/LineWidth.Pixels|null[0]
+        constructor <init>(kotlin/Double) // com.rohittp.reng/LineWidth.Pixels.<init>|<init>(kotlin.Double){}[0]
+
+        final val pixels // com.rohittp.reng/LineWidth.Pixels.pixels|{}pixels[0]
+            final fun <get-pixels>(): kotlin/Double // com.rohittp.reng/LineWidth.Pixels.pixels.<get-pixels>|<get-pixels>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/LineWidth.Pixels.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.rohittp.reng/LineWidth.Pixels.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.rohittp.reng/LineWidth.Pixels.toString|toString(){}[0]
+    }
+
+    final object Companion : kotlinx.serialization.internal/SerializerFactory { // com.rohittp.reng/LineWidth.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/LineWidth> // com.rohittp.reng/LineWidth.Companion.serializer|serializer(){}[0]
+        final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // com.rohittp.reng/LineWidth.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
     }
 }
 
@@ -867,7 +935,7 @@ final class com.rohittp.reng/ExternalFrameLatch { // com.rohittp.reng/ExternalFr
 }
 
 final class com.rohittp.reng/FramePlan { // com.rohittp.reng/FramePlan|null[0]
-    constructor <init>(kotlin/Long, com.rohittp.reng/Camera, com.rohittp.reng/ProjectionMode = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin.collections/List<com.rohittp.reng/Sticker> = ..., kotlin.collections/List<com.rohittp.reng/Model> = ..., kotlin.collections/List<com.rohittp.reng/Geometry> = ..., com.rohittp.reng/Backdrop? = ..., com.rohittp.reng/Bloom? = ..., com.rohittp.reng/BasemapSelection? = ..., kotlin/Boolean? = ..., com.rohittp.reng/Lighting? = ..., com.rohittp.reng/WaterTreatment? = ...) // com.rohittp.reng/FramePlan.<init>|<init>(kotlin.Long;com.rohittp.reng.Camera;com.rohittp.reng.ProjectionMode;kotlin.Boolean;kotlin.Boolean;kotlin.collections.List<com.rohittp.reng.Sticker>;kotlin.collections.List<com.rohittp.reng.Model>;kotlin.collections.List<com.rohittp.reng.Geometry>;com.rohittp.reng.Backdrop?;com.rohittp.reng.Bloom?;com.rohittp.reng.BasemapSelection?;kotlin.Boolean?;com.rohittp.reng.Lighting?;com.rohittp.reng.WaterTreatment?){}[0]
+    constructor <init>(kotlin/Long, com.rohittp.reng/Camera, com.rohittp.reng/ProjectionMode = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin.collections/List<com.rohittp.reng/Sticker> = ..., kotlin.collections/List<com.rohittp.reng/Model> = ..., kotlin.collections/List<com.rohittp.reng/Geometry> = ..., com.rohittp.reng/Backdrop? = ..., com.rohittp.reng/Bloom? = ..., com.rohittp.reng/BasemapSelection? = ..., kotlin/Boolean? = ..., com.rohittp.reng/Lighting? = ..., com.rohittp.reng/WaterTreatment? = ..., kotlin.collections/List<com.rohittp.reng/Line3D> = ...) // com.rohittp.reng/FramePlan.<init>|<init>(kotlin.Long;com.rohittp.reng.Camera;com.rohittp.reng.ProjectionMode;kotlin.Boolean;kotlin.Boolean;kotlin.collections.List<com.rohittp.reng.Sticker>;kotlin.collections.List<com.rohittp.reng.Model>;kotlin.collections.List<com.rohittp.reng.Geometry>;com.rohittp.reng.Backdrop?;com.rohittp.reng.Bloom?;com.rohittp.reng.BasemapSelection?;kotlin.Boolean?;com.rohittp.reng.Lighting?;com.rohittp.reng.WaterTreatment?;kotlin.collections.List<com.rohittp.reng.Line3D>){}[0]
 
     final val backdrop // com.rohittp.reng/FramePlan.backdrop|{}backdrop[0]
         final fun <get-backdrop>(): com.rohittp.reng/Backdrop? // com.rohittp.reng/FramePlan.backdrop.<get-backdrop>|<get-backdrop>(){}[0]
@@ -889,6 +957,8 @@ final class com.rohittp.reng/FramePlan { // com.rohittp.reng/FramePlan|null[0]
         final fun <get-geometries>(): kotlin.collections/List<com.rohittp.reng/Geometry> // com.rohittp.reng/FramePlan.geometries.<get-geometries>|<get-geometries>(){}[0]
     final val lighting // com.rohittp.reng/FramePlan.lighting|{}lighting[0]
         final fun <get-lighting>(): com.rohittp.reng/Lighting? // com.rohittp.reng/FramePlan.lighting.<get-lighting>|<get-lighting>(){}[0]
+    final val lines // com.rohittp.reng/FramePlan.lines|{}lines[0]
+        final fun <get-lines>(): kotlin.collections/List<com.rohittp.reng/Line3D> // com.rohittp.reng/FramePlan.lines.<get-lines>|<get-lines>(){}[0]
     final val models // com.rohittp.reng/FramePlan.models|{}models[0]
         final fun <get-models>(): kotlin.collections/List<com.rohittp.reng/Model> // com.rohittp.reng/FramePlan.models.<get-models>|<get-models>(){}[0]
     final val projectionMode // com.rohittp.reng/FramePlan.projectionMode|{}projectionMode[0]
@@ -1018,6 +1088,46 @@ final class com.rohittp.reng/LimbDarkening { // com.rohittp.reng/LimbDarkening|n
 
     final object Companion { // com.rohittp.reng/LimbDarkening.Companion|null[0]
         final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/LimbDarkening> // com.rohittp.reng/LimbDarkening.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.rohittp.reng/Line3D { // com.rohittp.reng/Line3D|null[0]
+    constructor <init>(kotlin.collections/List<com.rohittp.reng/Vector3>, kotlin/String, com.rohittp.reng/LineWidth = ..., com.rohittp.reng/AltitudeMode = ..., com.rohittp.reng/LineJoin = ..., com.rohittp.reng/LineCap = ..., kotlin.collections/Map<kotlin/String, com.rohittp.reng/ShaderValue> = ..., kotlin.collections/Map<kotlin/String, com.rohittp.reng/ResourceLocator> = ..., com.rohittp.reng/BlendMode = ..., kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Int = ...) // com.rohittp.reng/Line3D.<init>|<init>(kotlin.collections.List<com.rohittp.reng.Vector3>;kotlin.String;com.rohittp.reng.LineWidth;com.rohittp.reng.AltitudeMode;com.rohittp.reng.LineJoin;com.rohittp.reng.LineCap;kotlin.collections.Map<kotlin.String,com.rohittp.reng.ShaderValue>;kotlin.collections.Map<kotlin.String,com.rohittp.reng.ResourceLocator>;com.rohittp.reng.BlendMode;kotlin.Boolean;kotlin.Float;kotlin.Int){}[0]
+
+    final val altitudeMode // com.rohittp.reng/Line3D.altitudeMode|{}altitudeMode[0]
+        final fun <get-altitudeMode>(): com.rohittp.reng/AltitudeMode // com.rohittp.reng/Line3D.altitudeMode.<get-altitudeMode>|<get-altitudeMode>(){}[0]
+    final val blend // com.rohittp.reng/Line3D.blend|{}blend[0]
+        final fun <get-blend>(): com.rohittp.reng/BlendMode // com.rohittp.reng/Line3D.blend.<get-blend>|<get-blend>(){}[0]
+    final val bloomReach // com.rohittp.reng/Line3D.bloomReach|{}bloomReach[0]
+        final fun <get-bloomReach>(): kotlin/Float // com.rohittp.reng/Line3D.bloomReach.<get-bloomReach>|<get-bloomReach>(){}[0]
+    final val cap // com.rohittp.reng/Line3D.cap|{}cap[0]
+        final fun <get-cap>(): com.rohittp.reng/LineCap // com.rohittp.reng/Line3D.cap.<get-cap>|<get-cap>(){}[0]
+    final val emissive // com.rohittp.reng/Line3D.emissive|{}emissive[0]
+        final fun <get-emissive>(): kotlin/Boolean // com.rohittp.reng/Line3D.emissive.<get-emissive>|<get-emissive>(){}[0]
+    final val fragmentSource // com.rohittp.reng/Line3D.fragmentSource|{}fragmentSource[0]
+        final fun <get-fragmentSource>(): kotlin/String // com.rohittp.reng/Line3D.fragmentSource.<get-fragmentSource>|<get-fragmentSource>(){}[0]
+    final val join // com.rohittp.reng/Line3D.join|{}join[0]
+        final fun <get-join>(): com.rohittp.reng/LineJoin // com.rohittp.reng/Line3D.join.<get-join>|<get-join>(){}[0]
+    final val layer // com.rohittp.reng/Line3D.layer|{}layer[0]
+        final fun <get-layer>(): kotlin/Int // com.rohittp.reng/Line3D.layer.<get-layer>|<get-layer>(){}[0]
+    final val points // com.rohittp.reng/Line3D.points|{}points[0]
+        final fun <get-points>(): kotlin.collections/List<com.rohittp.reng/Vector3> // com.rohittp.reng/Line3D.points.<get-points>|<get-points>(){}[0]
+    final val textures // com.rohittp.reng/Line3D.textures|{}textures[0]
+        final fun <get-textures>(): kotlin.collections/Map<kotlin/String, com.rohittp.reng/ResourceLocator> // com.rohittp.reng/Line3D.textures.<get-textures>|<get-textures>(){}[0]
+    final val uniforms // com.rohittp.reng/Line3D.uniforms|{}uniforms[0]
+        final fun <get-uniforms>(): kotlin.collections/Map<kotlin/String, com.rohittp.reng/ShaderValue> // com.rohittp.reng/Line3D.uniforms.<get-uniforms>|<get-uniforms>(){}[0]
+    final val width // com.rohittp.reng/Line3D.width|{}width[0]
+        final fun <get-width>(): com.rohittp.reng/LineWidth // com.rohittp.reng/Line3D.width.<get-width>|<get-width>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/Line3D.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.rohittp.reng/Line3D.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.rohittp.reng/Line3D.toString|toString(){}[0]
+
+    final object Companion { // com.rohittp.reng/Line3D.Companion|null[0]
+        final const val MAXIMUM_LINE_POINTS // com.rohittp.reng/Line3D.Companion.MAXIMUM_LINE_POINTS|{}MAXIMUM_LINE_POINTS[0]
+            final fun <get-MAXIMUM_LINE_POINTS>(): kotlin/Int // com.rohittp.reng/Line3D.Companion.MAXIMUM_LINE_POINTS.<get-MAXIMUM_LINE_POINTS>|<get-MAXIMUM_LINE_POINTS>(){}[0]
+
+        final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/Line3D> // com.rohittp.reng/Line3D.Companion.serializer|serializer(){}[0]
     }
 }
 

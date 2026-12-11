@@ -74,7 +74,7 @@ internal const val MAXIMUM_CONSUMER_TEXTURES: Int = 15
  */
 internal class GeometryPipeline(
     val key: ResourceKey,
-    val program: Int,
+    override val program: Int,
     val vertexArray: Int,
     val vertexBuffer: Int,
     /**
@@ -100,7 +100,7 @@ internal class GeometryPipeline(
      * context; this is the reference taken at creation.
      */
     override val consumerShadow: ConsumerValueShadow,
-) : ConsumerValueProgram {
+) : ShadowedConsumerProgram {
     /**
      * Consumer uniform and sampler names resolved against [program], memoised on first use.
      *
@@ -175,17 +175,17 @@ internal class GeometryPipeline(
  * Doubling rather than exact, matching [growIconBuffers]: exact growth reallocates on a grid that
  * gained one cell, which is the allocation this exists to remove.
  */
-private fun grownScratchSize(current: Int, required: Int): Int {
+internal fun grownScratchSize(current: Int, required: Int): Int {
     var size = if (current == 0) required else current
     while (size < required) size *= 2
     return size
 }
 
 /** Writes [values] little-endian into the first `values.size * 4` bytes of [out]. */
-private fun writeLittleEndianFloats(values: FloatArray, out: ByteArray) {
+internal fun writeLittleEndianFloats(values: FloatArray, out: ByteArray, count: Int = values.size) {
     var offset = 0
-    values.forEach { value ->
-        val bits = value.toRawBits()
+    for (index in 0 until count) {
+        val bits = values[index].toRawBits()
         out[offset] = (bits and 0xff).toByte()
         out[offset + 1] = ((bits ushr 8) and 0xff).toByte()
         out[offset + 2] = ((bits ushr 16) and 0xff).toByte()
@@ -495,6 +495,15 @@ internal interface ConsumerValueProgram {
 }
 
 /**
+ * A consumer program the bloom phase redraws: a Geometry's, or a `Line3D`'s (ADR 0099). Its shadow is
+ * never absent, because the replay and restore read it.
+ */
+internal interface ShadowedConsumerProgram : ConsumerValueProgram {
+    val program: Int
+    override val consumerShadow: ConsumerValueShadow
+}
+
+/**
  * The names of a consumer value map in ascending `String` order, remembered for the last set of names
  * it was asked about, so a program drawn with the same names frame after frame sorts them once rather
  * than on every draw. A different set of names is sorted afresh and replaces the remembered one; the
@@ -647,7 +656,7 @@ internal class EmitterConsumerValues(
  * then, whoever had bound it: the unit of every sampler the shadow holds, and unit 0, which any sampler
  * never set since link reads. No unit is renumbered, so every unit bound is a consumer unit.
  */
-internal fun replayConsumerValues(binding: GlBinding, pipeline: GeometryPipeline, values: EmitterConsumerValues) {
+internal fun replayConsumerValues(binding: GlBinding, pipeline: ShadowedConsumerProgram, values: EmitterConsumerValues) {
     val shadow = pipeline.consumerShadow
     val snapshot = values.uniforms
     for ((name, current) in shadow.current) {
@@ -680,7 +689,7 @@ internal fun rebindConsumerUnit(binding: GlBinding, unit: Int, texture: Int) {
 }
 
 /** Sets every value [pipeline]'s shadow holds on its bound program: the state the normal pass left. */
-internal fun restoreConsumerValues(binding: GlBinding, pipeline: GeometryPipeline) {
+internal fun restoreConsumerValues(binding: GlBinding, pipeline: ShadowedConsumerProgram) {
     for ((name, value) in pipeline.consumerShadow.current) {
         val location = pipeline.consumerLocation(binding, name)
         if (location >= 0) bindConsumerUniform(binding, location, value)

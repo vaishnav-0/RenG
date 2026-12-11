@@ -75,6 +75,13 @@ public class FramePlan(
      * Appended after [lighting] for the ABI reason [backdrop] records.
      */
     water: WaterTreatment? = null,
+    /**
+     * Lines through three-dimensional geographic points (ADR 0099), drawn in the map order with the
+     * frame's Geometries, Models and Stickers by `layer`. Empty draws none and changes nothing.
+     *
+     * Appended after [water] for the ABI reason [backdrop] records.
+     */
+    lines: List<Line3D> = emptyList(),
 ) {
     public val frameIndex: Long
     public val camera: Camera
@@ -93,12 +100,15 @@ public class FramePlan(
     private val stickerSnapshot: ArrayList<Sticker>
     private val modelSnapshot: ArrayList<Model>
     private val geometrySnapshot: ArrayList<Geometry>
+    private val lineSnapshot: ArrayList<Line3D>
     public val stickers: List<Sticker>
         get() = freshListCopy(stickerSnapshot)
     public val models: List<Model>
         get() = freshListCopy(modelSnapshot)
     public val geometries: List<Geometry>
         get() = freshListCopy(geometrySnapshot)
+    public val lines: List<Line3D>
+        get() = freshListCopy(lineSnapshot)
     public val backdrop: Backdrop?
     public val bloom: Bloom?
     public val basemap: BasemapSelection?
@@ -113,6 +123,7 @@ public class FramePlan(
         val stickerCopy = ArrayList(stickers)
         val modelCopy = ArrayList(models)
         val geometryCopy = ArrayList(geometries)
+        val lineCopy = ArrayList(lines)
 
         this.frameIndex = frameIndex
         this.camera = validatedCamera
@@ -122,6 +133,7 @@ public class FramePlan(
         this.stickerSnapshot = stickerCopy
         this.modelSnapshot = modelCopy
         this.geometrySnapshot = geometryCopy
+        this.lineSnapshot = lineCopy
         this.backdrop = backdrop
         this.bloom = bloom
         this.basemap = basemap
@@ -145,7 +157,8 @@ public class FramePlan(
             basemap == other.basemap &&
             extendGroundPastPoles == other.extendGroundPastPoles &&
             lighting == other.lighting &&
-            water == other.water
+            water == other.water &&
+            lineSnapshot == other.lineSnapshot
 
     override fun hashCode(): Int {
         var result = frameIndex.hashCode()
@@ -162,6 +175,7 @@ public class FramePlan(
         result = 31 * result + extendGroundPastPoles.hashCode()
         result = 31 * result + lighting.hashCode()
         result = 31 * result + water.hashCode()
+        result = 31 * result + lineSnapshot.hashCode()
         return result
     }
 
@@ -174,6 +188,8 @@ public class FramePlan(
     internal fun modelsForCore(): List<Model> = modelSnapshot
 
     internal fun geometriesForCore(): List<Geometry> = geometrySnapshot
+
+    internal fun linesForCore(): List<Line3D> = lineSnapshot
 }
 
 internal fun FramePlan.backdropForCore(): Backdrop? = backdrop

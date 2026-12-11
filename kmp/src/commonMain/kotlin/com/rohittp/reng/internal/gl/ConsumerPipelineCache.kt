@@ -16,7 +16,8 @@ internal class ConsumerPipelineLease<T : Any> internal constructor(
 }
 
 /**
- * One count-bounded LRU shared by Geometry, consumer Backdrop and consumer Sticker pipelines (ADR 0087).
+ * One count-bounded LRU shared by Geometry, consumer Backdrop, consumer Sticker (ADR 0087) and Line3D
+ * (ADR 0099) pipelines.
  *
  * Entries are leased for the complete draw that uses them. The cache may temporarily exceed its
  * steady limit when a single draw needs more entries, but releases trim it before the draw returns.
@@ -35,6 +36,10 @@ internal class ConsumerPipelineCache(private val maximumEntries: Int) {
         }
 
         class Sticker(val pipeline: ConsumerStickerPipeline) : Value {
+            override val key: ResourceKey get() = pipeline.key
+        }
+
+        class Line(val pipeline: LinePipeline) : Value {
             override val key: ResourceKey get() = pipeline.key
         }
     }
@@ -85,6 +90,18 @@ internal class ConsumerPipelineCache(private val maximumEntries: Int) {
         pipeline: ConsumerStickerPipeline,
     ): ConsumerPipelineLease<ConsumerStickerPipeline> {
         register(Value.Sticker(pipeline))
+        return ConsumerPipelineLease(pipeline.key, pipeline)
+    }
+
+    internal fun leaseLine(key: ResourceKey): ConsumerPipelineLease<LinePipeline>? {
+        val entry = entries[key] ?: return null
+        val pipeline = (entry.value as? Value.Line)?.pipeline ?: return null
+        takeLease(key, entry)
+        return ConsumerPipelineLease(key, pipeline)
+    }
+
+    internal fun registerLine(pipeline: LinePipeline): ConsumerPipelineLease<LinePipeline> {
+        register(Value.Line(pipeline))
         return ConsumerPipelineLease(pipeline.key, pipeline)
     }
 
@@ -145,6 +162,7 @@ internal class ConsumerPipelineCache(private val maximumEntries: Int) {
         is Value.Geometry -> pipeline
         is Value.Backdrop -> pipeline
         is Value.Sticker -> pipeline
+        is Value.Line -> pipeline
     }
 
     private fun delete(binding: GlBinding, programs: GlProgramCache, value: Value) {
@@ -152,6 +170,7 @@ internal class ConsumerPipelineCache(private val maximumEntries: Int) {
             is Value.Geometry -> deleteGeometryPipeline(binding, programs, value.pipeline)
             is Value.Backdrop -> deleteConsumerBackdropPipeline(binding, programs, value.pipeline)
             is Value.Sticker -> deleteConsumerStickerPipeline(binding, programs, value.pipeline)
+            is Value.Line -> deleteLinePipeline(binding, programs, value.pipeline)
         }
     }
 }

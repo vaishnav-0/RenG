@@ -316,8 +316,8 @@ and GPU-bound Float conversion. Those failures report `mapPosition.altitude` or 
 and world-copy failures retain their corresponding latitude or unwrapped-longitude field. Map-anchored
 drawing is depth-tested throughout, in **three depth phases** and one draw order (ADRs 0025, 0027 and 0030).
 The **Basemap Tile** ground draws first. Caller-authored map content then draws by ascending **Layer**;
-within one layer the tie-break is **Geometry**, **Model**, **Sticker**, each in its own list order.
-Flat map-plane content — Geometry and map-anchored Sticker — tests depth and writes none, so it is
+within one layer the tie-break is **Geometry**, **Line**, **Model**, **Sticker**, each in its own list order.
+Flat map-plane content — Geometry, **Line** and map-anchored Sticker — tests depth and writes none, so it is
 occluded by anything that did write nearer depth and occludes nothing itself. Model tests **and writes**,
 because a mesh that writes no depth cannot occlude itself: its own back faces show through its front ones.
 Later entries paint on top of anything that wrote no nearer depth. Depth
@@ -336,8 +336,9 @@ _Avoid_: Layer, pass, stage
 ### Drawn things
 
 **Layer**:
-An integer ordering map-anchored **Sticker**, **Geometry** and **Model** entries across types. Lower layers
-draw first. Equal layers keep the compatibility order Geometry, Model, Sticker, each in source-list order.
+An integer ordering map-anchored **Sticker**, **Geometry**, **Line** and **Model** entries across types. Lower
+layers draw first. Equal layers keep the compatibility order Geometry, Line, Model, Sticker, each in
+source-list order (ADR 0099 placed Line after Geometry so no existing tie moved).
 A screen-anchored Sticker ignores Layer and uses `position.z`; a Model remains a depth-writing occluder, so
 a later layer does not paint over a nearer Model (ADR 0096).
 _Avoid_: z-index, phase
@@ -435,8 +436,17 @@ so it carries an **Altitude Mode** of its own. Its **Shader Pair** writes colour
 It may also be **Emissive**, which matters only when the **Frame Plan** carries a **Bloom**.
 _Avoid_: Layer, overlay, custom layer, primitive
 
+**Line**:
+A `Line3D`: a screen-facing ribbon through two or more `Vector3(latitude, unwrappedLongitude, altitudeMetres)`
+points, painted by a consumer fragment program behind RenG's own vertex stage (ADR 0099). It is the route
+lifted off the ground -- a flight arc -- whose altitude varies along its length. Its width is `Pixels` or
+`Metres` clamped to pixels; its program reads `rengLineT`, the fraction of the line's camera-independent
+3D length, and `rengLineS`, `-1..1` across it. Like a **Geometry** it carries no **Placement**, tests depth
+and writes none, may be **Emissive**, and has a **Layer**; on a globe it is cut at the limb.
+_Avoid_: polyline, path, stroke, arc
+
 **Emissive**:
-A property of a **Geometry** whose ordinary colour should also seed the frame's **Bloom**. Emissive
+A property of a **Geometry** or a **Line** whose ordinary colour should also seed the frame's **Bloom**. Emissive
 Geometry remains ordinary scene content and keeps the scene's depth occlusion; it is not a separate
 drawn-thing type and has no effect in a Frame Plan without Bloom.
 _Avoid_: Glow, halo, light source, post-effect, bloom flag

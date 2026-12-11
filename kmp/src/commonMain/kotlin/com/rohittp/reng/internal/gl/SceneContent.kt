@@ -5,6 +5,7 @@ import com.rohittp.reng.BasemapBlend
 import com.rohittp.reng.BlendMode
 import com.rohittp.reng.Bloom
 import com.rohittp.reng.Geometry
+import com.rohittp.reng.Line3D
 import com.rohittp.reng.OutputPixelSize
 import com.rohittp.reng.Placement
 import com.rohittp.reng.PipelineStage
@@ -111,6 +112,18 @@ internal class SceneStickerShader(
 internal class SceneGeometry(
     val geometry: Geometry,
     val pipeline: GeometryPipeline,
+    val consumerUniforms: Map<String, ShaderValue>,
+    val consumerTextures: Map<String, Int> = emptyMap(),
+)
+
+/**
+ * One `Line3D` with its compiled program, its `prepare()`-time uniform snapshot and its uploaded
+ * textures (ADR 0099), on [SceneGeometry]'s terms: [consumerUniforms] has no default for that class's
+ * reason.
+ */
+internal class SceneLine(
+    val line: Line3D,
+    val pipeline: LinePipeline,
     val consumerUniforms: Map<String, ShaderValue>,
     val consumerTextures: Map<String, Int> = emptyMap(),
 )
@@ -324,11 +337,14 @@ internal class Scene(
     mapOrder: List<DrawnThingReference> = emptyList(),
     screenOrder: List<DrawnThingReference> = emptyList(),
     completeMapOrder: Boolean = false,
+    /** ADR 0099's lines, named by `LineAt` in [mapOrder]. */
+    val lines: List<SceneLine> = emptyList(),
 ) {
     val mapOrder: List<DrawnThingReference> = mapOrder.let { supplied ->
         if (!completeMapOrder && supplied.none { it is DrawnThingReference.GeometryAt }) {
-            ArrayList<DrawnThingReference>(geometries.size + supplied.size).apply {
+            ArrayList<DrawnThingReference>(geometries.size + lines.size + supplied.size).apply {
                 geometries.indices.mapTo(this) { DrawnThingReference.GeometryAt(it) }
+                lines.indices.mapTo(this) { DrawnThingReference.LineAt(it) }
                 addAll(supplied.filterIsInstance<DrawnThingReference.ModelAt>())
                 addAll(supplied.filterIsInstance<DrawnThingReference.StickerAt>())
             }
@@ -351,19 +367,24 @@ internal class Scene(
                 is DrawnThingReference.StickerAt -> stickers.size
                 is DrawnThingReference.ModelAt -> models.size
                 is DrawnThingReference.GeometryAt -> geometries.size
+                is DrawnThingReference.LineAt -> lines.size
             }
             val index = when (reference) {
                 is DrawnThingReference.StickerAt -> reference.index
                 is DrawnThingReference.ModelAt -> reference.index
                 is DrawnThingReference.GeometryAt -> reference.index
+                is DrawnThingReference.LineAt -> reference.index
             }
             require(index in 0 until available) { "a draw order may only reference a drawn thing the scene carries" }
         }
         // Caller-authored drawn things only, and ADR 0034 keeps it that way: `labels` is
         // engine-derived, has no `FramePlan` entry to be the n-th of, and is named by neither order
         // list. Adding it to this sum would make every label-bearing scene fail construction.
-        require(referenced.size == stickers.size + models.size + geometries.size) {
-            "every sticker, model and geometry must appear in exactly one of mapOrder and screenOrder"
+        require(referenced.size == stickers.size + models.size + geometries.size + lines.size) {
+            "every sticker, model, geometry and line must appear in exactly one of mapOrder and screenOrder"
+        }
+        require(this.screenOrder.none { it is DrawnThingReference.LineAt }) {
+            "a Line3D has no Placement and can never reach the screen stack"
         }
     }
 }
@@ -590,6 +611,7 @@ internal class SceneContent(
 
         if (scene.groundTiles.isEmpty() &&
             scene.geometries.isEmpty() &&
+            scene.lines.isEmpty() &&
             scene.models.isEmpty() &&
             scene.stickers.isEmpty() &&
             scene.labels.isEmpty() &&
@@ -622,8 +644,8 @@ internal class SceneContent(
             -1
         } else {
             scene.mapOrder.indexOfLast { reference ->
-                reference is DrawnThingReference.GeometryAt &&
-                    scene.geometries[reference.index].geometry.emissive
+                (reference is DrawnThingReference.GeometryAt && scene.geometries[reference.index].geometry.emissive) ||
+                    (reference is DrawnThingReference.LineAt && scene.lines[reference.index].line.emissive)
             }
         }
         // ADR 0080 (2026-10-21 and 2026-10-22 amendments), ADR 0085 and ADR 0096: the texture this
@@ -685,15 +707,97 @@ internal class SceneContent(
                             emissionPass = 0,
                         )
                         if (consumerHistory != null) {
-                            if (grid.triangleIndices.isNotEmpty()) consumerHistory.record(sceneGeometry)
+                            if (grid.triangleIndices.isNotEmpty()) {
+                                consumerHistory.record(sceneGeometry.pipeline, sceneGeometry.consumerTextures)
+                            }
                             if (sceneGeometry.geometry.emissive) {
-                                consumerHistory.snapshotEmitter(sceneGeometry, grid)
+                                val viewProjection = checkNotNull(geometryViewProjection)
+                                consumerHistory.snapshotEmitter(
+                                    program = sceneGeometry.pipeline,
+                                    bloomReach = sceneGeometry.geometry.bloomReach,
+                                    drawsSomething = grid.triangleIndices.isNotEmpty(),
+                                ) { redrawBinding, values ->
+                                    drawGeometry(
+                                        binding = redrawBinding,
+                                        pipeline = sceneGeometry.pipeline,
+                                        grid = grid,
+                                        modelViewProjection = viewProjection,
+                                        resolutionWidthPixels = scene.outputPixelSize.width.toFloat(),
+                                        resolutionHeightPixels = scene.outputPixelSize.height.toFloat(),
+                                        boundsWestSouthEastNorthDegrees =
+                                            sceneGeometry.geometry.boundsWestSouthEastNorth(),
+                                        frameIndex = scene.frameIndex,
+                                        emissionPass = 1,
+                                        consumerReplay = values,
+                                    )
+                                    endGeometryEmissionPass(redrawBinding, sceneGeometry.pipeline)
+                                }
                             }
                         }
                         if (mapOrderIndex == lastEmissiveReferenceIndex) {
                             // ADR 0080: bloom composites immediately after the last emitter in the
                             // merged order. It re-establishes this run's known state except the blend
                             // function, so the next Geometry must bind its own blend again.
+                            drawBloomPhase(binding, checkNotNull(consumerHistory))
+                            currentBlend = null
+                        }
+                        mapOrderIndex += 1
+                    }
+                    applyPremultipliedBlendMode(binding, BlendMode.OVER)
+                }
+
+                is DrawnThingReference.LineAt -> {
+                    // ADR 0099: a line run owns the state a Geometry run does -- depth tested, never
+                    // written (ADR 0027), no culling, premultiplied blending per line.
+                    binding.enable(GL_DEPTH_TEST)
+                    binding.depthMask(false)
+                    binding.disable(GL_CULL_FACE)
+                    binding.enable(GL_BLEND)
+                    binding.blendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD)
+                    val frame = lineFrame()
+                    var currentBlend: BlendMode? = null
+                    while (mapOrderIndex < scene.mapOrder.size) {
+                        val reference = scene.mapOrder[mapOrderIndex] as? DrawnThingReference.LineAt ?: break
+                        val sceneLine = scene.lines[reference.index]
+                        if (sceneLine.line.blend != currentBlend) {
+                            applyPremultipliedBlendMode(binding, sceneLine.line.blend)
+                            currentBlend = sceneLine.line.blend
+                        }
+                        val mesh = lineMesh(sceneLine.line, camera, lineGroundFor(sceneLine.line))
+                            .requireResolvedAtDrawTime()
+                        drawLine(
+                            binding = binding,
+                            pipeline = sceneLine.pipeline,
+                            mesh = mesh,
+                            frame = frame,
+                            consumerUniforms = sceneLine.consumerUniforms,
+                            consumerTextures = sceneLine.consumerTextures,
+                        )
+                        if (consumerHistory != null) {
+                            if (mesh.vertexCount > 0) {
+                                consumerHistory.record(sceneLine.pipeline, sceneLine.consumerTextures)
+                            }
+                            if (sceneLine.line.emissive) {
+                                consumerHistory.snapshotEmitter(
+                                    program = sceneLine.pipeline,
+                                    bloomReach = sceneLine.line.bloomReach,
+                                    drawsSomething = mesh.vertexCount > 0,
+                                ) { redrawBinding, values ->
+                                    drawLine(
+                                        binding = redrawBinding,
+                                        pipeline = sceneLine.pipeline,
+                                        mesh = mesh,
+                                        frame = frame,
+                                        consumerUniforms = emptyMap(),
+                                        consumerTextures = emptyMap(),
+                                        emissionPass = 1,
+                                        consumerReplay = values,
+                                    )
+                                    endLineEmissionPass(redrawBinding, sceneLine.pipeline)
+                                }
+                            }
+                        }
+                        if (mapOrderIndex == lastEmissiveReferenceIndex) {
                             drawBloomPhase(binding, checkNotNull(consumerHistory))
                             currentBlend = null
                         }
@@ -787,23 +891,18 @@ internal class SceneContent(
         binding.blendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD)
         binding.blendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
 
-        val geometryViewProjection = when (camera) {
-            is ResolvedMercatorCamera -> composeGeometryViewProjection(camera)
-            is ResolvedGlobeCamera -> composeGeometryViewProjection(camera)
-        }
-        // Each emitter is redrawn with the grid its normal draw resolved moments earlier, from the same
-        // geometry, camera and drape, so the identical grid; the far band redraws a subset of them
-        // with the same grid, view-projection and consumer values.
-        for (emitter in emitters) drawEmissionRedraw(binding, emitter, geometryViewProjection)
+        // Each emitter is redrawn with the grid or line mesh its normal draw resolved moments earlier,
+        // so the identical geometry; the far band redraws a subset of them with the same consumer values.
+        for (emitter in emitters) drawEmissionRedraw(binding, emitter)
 
         // ADR 0085's far band, only when some emitter asks for it with a weight that adds anything:
         // with every bloomReach at zero (or a zero reachGain) no extra draw happens and the frame is
         // the one ADR 0083 drew.
         val farBandLevel = bloomFarBandLevel(bloom)
-        val someEmitterReaches = emitters.any { it.sceneGeometry.geometry.bloomReach > 0f }
+        val someEmitterReaches = emitters.any { it.bloomReach > 0f }
         val farBand = if (farBandLevel != null && bloomHasFarBand(bloom, someEmitterReaches)) {
             BloomFarBand(farBandLevel) {
-                drawBloomFarBand(binding, emitters, geometryViewProjection)
+                drawBloomFarBand(binding, emitters)
             }
         } else {
             null
@@ -833,37 +932,21 @@ internal class SceneContent(
         // 2026-10-21 and 2026-10-22 amendments).
         consumerHistory.restoreTextureUnits(binding, unitsAtNormalPassEnd)
         for (index in emitters.indices) {
-            val pipeline = emitters[index].sceneGeometry.pipeline
+            val pipeline = emitters[index].program
             val program = pipeline.program
             // Each program once, at its first emitter; emitters are few, so a scan beats a set.
-            if (emitters.indexOfFirst { it.sceneGeometry.pipeline.program == program } != index) continue
+            if (emitters.indexOfFirst { it.program.program == program } != index) continue
             binding.useProgram(program)
             restoreConsumerValues(binding, pipeline)
         }
     }
 
-    /** One emitter drawn with `rengGeometryEmissionPass` at one, into whatever target is bound. */
-    private fun drawEmissionRedraw(
-        binding: GlBinding,
-        emitter: BloomEmitter,
-        geometryViewProjection: FloatArray,
-    ) {
-        val sceneGeometry = emitter.sceneGeometry
-        val values = emitter.values
-        val grid = emitter.grid
-        drawGeometry(
-            binding = binding,
-            pipeline = sceneGeometry.pipeline,
-            grid = grid,
-            modelViewProjection = geometryViewProjection,
-            resolutionWidthPixels = scene.outputPixelSize.width.toFloat(),
-            resolutionHeightPixels = scene.outputPixelSize.height.toFloat(),
-            boundsWestSouthEastNorthDegrees = sceneGeometry.geometry.boundsWestSouthEastNorth(),
-            frameIndex = scene.frameIndex,
-            emissionPass = 1,
-            consumerReplay = values,
-        )
-        endGeometryEmissionPass(binding, sceneGeometry.pipeline)
+    /**
+     * One emitter drawn with its emission flag (`rengGeometryEmissionPass` or `rengLineEmissionPass`) at
+     * one, into whatever target is bound.
+     */
+    private fun drawEmissionRedraw(binding: GlBinding, emitter: BloomEmitter) {
+        emitter.redraw(binding, emitter.values)
     }
 
     /**
@@ -886,7 +969,6 @@ internal class SceneContent(
     private fun drawBloomFarBand(
         binding: GlBinding,
         emitters: List<BloomEmitter>,
-        geometryViewProjection: FloatArray,
     ) {
         binding.enable(GL_DEPTH_TEST)
         binding.depthFunc(GL_GEQUAL)
@@ -897,11 +979,11 @@ internal class SceneContent(
         binding.blendFuncSeparate(GL_CONSTANT_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         for (emitter in emitters) {
             // An emitter with an empty grid bound nothing in the emission redraw, and draws nothing here.
-            if (emitter.grid.triangleIndices.isEmpty()) continue
-            val reach = emitter.sceneGeometry.geometry.bloomReach
+            if (!emitter.drawsSomething) continue
+            val reach = emitter.bloomReach
             if (reach <= 0f) continue
             binding.blendColor(0f, 0f, 0f, reach)
-            drawEmissionRedraw(binding, emitter, geometryViewProjection)
+            drawEmissionRedraw(binding, emitter)
         }
         binding.blendColor(0f, 0f, 0f, 0f)
     }
@@ -1014,6 +1096,9 @@ internal class SceneContent(
                 )
                 is DrawnThingReference.GeometryAt -> throw IllegalArgumentException(
                     "a Geometry has no Placement and can never reach the screen stack",
+                )
+                is DrawnThingReference.LineAt -> throw IllegalArgumentException(
+                    "a Line3D has no Placement and can never reach the screen stack",
                 )
             }
         }
@@ -1376,6 +1461,37 @@ internal class SceneContent(
      * that a node over a coverage gap -- where the lookup answers `null` -- gets neither the surface
      * nor the lift, which is what keeps the gap flat at exactly the altitude the consumer declared.
      */
+    /** What every line in this frame is drawn with (ADR 0099): the camera, the output and the light. */
+    private fun lineFrame(): LineFrame = LineFrame(
+        viewProjection = camera.viewProjection.toColumnMajorFloatArray(),
+        view = camera.viewMatrix.toColumnMajorFloatArray(),
+        viewportWidth = scene.outputPixelSize.width.toFloat(),
+        viewportHeight = scene.outputPixelSize.height.toFloat(),
+        focalLogicalPixels = when (camera) {
+            is ResolvedMercatorCamera -> camera.cameraDistanceLogicalPixels
+            is ResolvedGlobeCamera -> camera.cameraDistanceLogicalPixels
+        }.toFloat(),
+        light = lighting?.model ?: adr0026ModelLight(camera),
+        lightingPresent = lighting != null,
+        frameIndex = scene.frameIndex,
+    )
+
+    /**
+     * ADR 0040's `GROUND_RELATIVE` for a line: the surface this frame drew, sampled under each point, or
+     * `null` -- and so `ABSOLUTE` -- where it drew none, exactly as a Placement resolves.
+     */
+    private fun lineGroundFor(line: Line3D): LineGround? {
+        if (line.altitudeMode != AltitudeMode.GROUND_RELATIVE) return null
+        val surface = groundSurface ?: return null
+        return LineGround { latitude, unwrappedLongitude ->
+            surface.elevationMetresBeneath(
+                latitude = latitude,
+                unwrappedLongitude = unwrappedLongitude,
+                cellsPerTileSide = frameGroundCells,
+            )
+        }
+    }
+
     private fun groundDrapeFor(geometry: Geometry): GroundDrape? {
         if (geometry.altitudeMode != AltitudeMode.GROUND_RELATIVE) return null
         val surface = groundSurface ?: return null
@@ -1878,11 +1994,18 @@ internal fun DoubleMatrix4.toColumnMajorFloatArray(): FloatArray = FloatArray(16
     columnMajorElement(index).toFloat()
 }
 
-/** One emitter as its normal draw drew it, which is how the bloom phase redraws it. */
+/**
+ * One emitter -- a Geometry, or a `Line3D` (ADR 0099) -- as its normal draw drew it, which is how the
+ * bloom phase redraws it: [redraw] draws exactly what the normal draw did, with its emission flag at one
+ * and the consumer values it is handed replayed.
+ */
 internal class BloomEmitter(
-    val sceneGeometry: SceneGeometry,
-    val grid: GeometryGrid,
+    val program: ShadowedConsumerProgram,
+    val bloomReach: Float,
+    /** Whether the normal draw drew anything; one that did not binds nothing and redraws nothing. */
+    val drawsSomething: Boolean,
     val values: EmitterConsumerValues,
+    val redraw: (GlBinding, EmitterConsumerValues) -> Unit,
 )
 
 /**
@@ -1906,11 +2029,10 @@ internal class ConsumerValueHistory(private val capturing: TextureUnitCapturingB
     val emitters: MutableList<BloomEmitter> = ArrayList()
 
     /** Records a normal draw that bound its values (a draw with an empty grid binds none). */
-    fun record(sceneGeometry: SceneGeometry) {
+    fun record(program: ConsumerValueProgram, textures: Map<String, Int>) {
         if (capturing != null) return
-        val textures = sceneGeometry.consumerTextures
         if (textures.isEmpty()) return
-        val names = sceneGeometry.pipeline.textureNameOrder.of(textures.keys)
+        val names = program.textureNameOrder.of(textures.keys)
         for (unit in names.indices) textureByUnit[unit] = textures.getValue(names[unit])
     }
 
@@ -1937,13 +2059,18 @@ internal class ConsumerValueHistory(private val capturing: TextureUnitCapturingB
         textureByUnit[unit] = texture
     }
 
-    /** Snapshots what [sceneGeometry], an emitter, just drew with, and the [grid] it drew. */
-    fun snapshotEmitter(sceneGeometry: SceneGeometry, grid: GeometryGrid) {
+    /** Snapshots what an emitter drawn by [program] just drew with, and how to [redraw] it. */
+    fun snapshotEmitter(
+        program: ShadowedConsumerProgram,
+        bloomReach: Float,
+        drawsSomething: Boolean,
+        redraw: (GlBinding, EmitterConsumerValues) -> Unit,
+    ) {
         val values = EmitterConsumerValues(
-            uniforms = sceneGeometry.pipeline.consumerShadow.snapshot(),
+            uniforms = program.consumerShadow.snapshot(),
             textureByUnit = currentBindings(),
         )
-        emitters += BloomEmitter(sceneGeometry, grid, values)
+        emitters += BloomEmitter(program, bloomReach, drawsSomething, values, redraw)
     }
 
     /** Each consumer unit's texture now, in [rebindConsumerUnit]'s terms. */

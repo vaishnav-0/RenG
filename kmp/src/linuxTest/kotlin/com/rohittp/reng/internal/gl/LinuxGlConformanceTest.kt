@@ -23,6 +23,8 @@ import com.rohittp.reng.runLayerOrderReadbackSuite
 import com.rohittp.reng.LIGHTING_READBACK_PIXELS
 import com.rohittp.reng.WATER_READBACK_PIXELS
 import com.rohittp.reng.runLightingReadbackSuite
+import com.rohittp.reng.LINE_READBACK_PIXELS
+import com.rohittp.reng.runLine3DReadbackSuite
 import com.rohittp.reng.runWaterReadbackSuite
 import com.rohittp.reng.BLOOM_READBACK_PIXELS
 import com.rohittp.reng.runBloomReadbackSuite
@@ -265,6 +267,22 @@ class LinuxGlConformanceTest {
             binding.viewport(0, 0, LIGHTING_READBACK_PIXELS, LIGHTING_READBACK_PIXELS)
             binding.scissor(0, 0, LIGHTING_READBACK_PIXELS, LIGHTING_READBACK_PIXELS)
             runLightingReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+        } finally {
+            fixture.destroy()
+        }
+    }
+
+    @Test fun theLine3DReadbackSuitePassesOnARealEsContext() {
+        val fixture = SurfacelessEglContext.create(ShaderDialect.GLES)
+        try {
+            val binding = when (val result = openPlatformGlBinding()) {
+                is GlBindingResult.Bound -> result.binding
+                is GlBindingResult.Unsupported ->
+                    throw AssertionError("every roster entry point must resolve on this driver")
+            }
+            binding.viewport(0, 0, LINE_READBACK_PIXELS, LINE_READBACK_PIXELS)
+            binding.scissor(0, 0, LINE_READBACK_PIXELS, LINE_READBACK_PIXELS)
+            runLine3DReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
         } finally {
             fixture.destroy()
         }

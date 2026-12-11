@@ -40,6 +40,12 @@ internal enum class DiagnosticField(internal val wireName: String) {
 
     /** ADR 0087: a sticker program's ground rectangle, which a draw could not carry. */
     STICKER_SHADER_GROUND("sticker.shader.ground"),
+
+    /** ADR 0099: a line point's coordinates and a line program's source. Appended, so nothing moves. */
+    LINE_LATITUDE("line.latitude"),
+    LINE_UNWRAPPED_LONGITUDE("line.unwrappedLongitude"),
+    LINE_ALTITUDE("line.altitude"),
+    LINE_FRAGMENT_SOURCE("line.fragmentSource"),
 }
 
 internal fun failureContextDiagnostic(
