@@ -458,6 +458,14 @@ basemap ground on a globe and on a flat map alike, and replaces the fixed scene 
 without one keeps ADR 0026's light and an unlit ground. Stickers, Geometries and labels are never lit.
 _Avoid_: Scene light (that is ADR 0026's internal default), sun (unqualified), shading
 
+**Water Mask**:
+The configured style a **Frame Plan**'s basemap selection may name as where the ground is water (ADR 0098):
+rasterised over every ground tile the frame draws and reduced to one channel, white water on black land. A
+frame's **Water Treatment** recolours the water by its own luminance and a **Lighting**'s **Specular** term
+glints on it alone; a frame with neither does not read the mask. A tile whose mask is missing draws as dry
+land and is reported, never failing the frame.
+_Avoid_: Ocean layer, land mask, water style (unqualified)
+
 **Bloom**:
 The optional frame-wide screen-space spread and soft-shouldered composite of colour emitted by **Emissive**
 Geometry. Where the light is strong its halo takes the light's own hue on any ground, at the lightness
@@ -863,6 +871,7 @@ _Avoid_: Log message, arbitrary metadata, exception cause
 - One **Prepared Frame** draws into any number of **Render Target**s, and drawing does not consume it
 - One **Frame Plan** holds ordered lists of **Sticker**s, **Model**s, and **Geometry**s
 - One **Frame Plan** carries at most one **Lighting**
+- One **Frame Plan** names at most one **Water Mask**, read only when it carries a **Water Treatment** or its **Lighting** a **Specular** term
 - One **Frame Plan** carries at most one **Bloom**, and each **Geometry** independently may be **Emissive**
 - Each **Emissive** **Geometry** carries its own **Bloom Reach**
 - List order is frame content, and each repeated equal value is a distinct drawn thing

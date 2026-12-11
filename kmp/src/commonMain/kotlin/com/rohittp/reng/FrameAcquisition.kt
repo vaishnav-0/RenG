@@ -8,6 +8,7 @@ import com.rohittp.reng.internal.firewall.SpriteAtlasManifest
 import com.rohittp.reng.internal.firewall.TerrainAcquisitionOutcome
 import com.rohittp.reng.internal.image.DecodedImage
 import com.rohittp.reng.internal.image.TextureImage
+import com.rohittp.reng.internal.preparation.PreparedWaterMaskTile
 import com.rohittp.rentile.PreparedStyle
 
 /** One configured style compiled and manifested by the first foreground preparation (ADR 0086). */
@@ -44,6 +45,12 @@ internal class FrameAcquisition(
     val blendBasemapStyleDigest: String? = null,
     val blendPreparedStyle: PreparedStyle? = null,
     val blendStyleManifest: BasemapStyleManifest? = null,
+    /**
+     * ADR 0098's mask, present exactly when the frame reads one: its style digest (or `null` if the
+     * style was unavailable), the masks this frame reduced, and the tiles it found already resident.
+     */
+    val waterMaskStyleDigest: String? = null,
+    val waterMaskTiles: List<PreparedWaterMaskTile> = emptyList(),
     /**
      * This frame's engine-derived label candidates, or `null` when the frame asked for no labels, had
      * no style configured, or selected no tile to ask about. The batch is handed on unplaced: placement

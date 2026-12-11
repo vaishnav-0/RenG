@@ -47,6 +47,10 @@ internal const val GL_TEXTURE_MAX_LEVEL: Int = 0x813D
 
 internal const val GL_RGBA: Int = 0x1908
 internal const val GL_RGBA8: Int = 0x8058
+
+/** ADR 0098's one-channel water mask: `GL_R8` storage uploaded from `GL_RED` bytes, core in GLES 3 and GL 3. */
+internal const val GL_RED: Int = 0x1903
+internal const val GL_R8: Int = 0x8229
 internal const val GL_RGBA16F: Int = 0x881A
 internal const val GL_COMPRESSED_RGB8_ETC2: Int = 0x9274
 internal const val GL_COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2: Int = 0x9276

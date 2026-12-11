@@ -18,6 +18,7 @@ import com.rohittp.reng.RenGErrorCode
 import com.rohittp.reng.ShaderPair
 import com.rohittp.reng.backdropForCore
 import com.rohittp.reng.basemapForCore
+import com.rohittp.reng.waterMaskInUse
 import com.rohittp.reng.internal.DiagnosticField
 import com.rohittp.reng.internal.failure.FailureDescriptor
 import com.rohittp.reng.internal.freshListCopy
@@ -130,26 +131,17 @@ internal class PlannedFrameCore(
             reference is StaticResourceReference.External &&
                 reference.resourceClass == ResourceClass.BASEMAP_STYLE
         }
-        require(basemapStyleRoutes <= 2) {
-            "at most two basemap styles may be traversed"
+        // The primary, ADR 0086's blend target and ADR 0098's water mask.
+        require(basemapStyleRoutes <= 3) {
+            "at most three basemap styles may be traversed"
         }
-        if (basemapStyleRoutes == 2) {
-            var firstStyleKey: ResourceKey? = null
-            var distinctStyleRoutes = 0
-            staticResourceTraversalSnapshot.forEach { reference ->
-                if (
-                    reference is StaticResourceReference.External &&
-                    reference.resourceClass == ResourceClass.BASEMAP_STYLE
-                ) {
-                    if (firstStyleKey == null) {
-                        firstStyleKey = reference.resourceKey
-                        distinctStyleRoutes += 1
-                    } else if (reference.resourceKey != firstStyleKey) {
-                        distinctStyleRoutes += 1
-                    }
-                }
+        if (basemapStyleRoutes >= 2) {
+            val styleKeys = staticResourceTraversalSnapshot.mapNotNull { reference ->
+                (reference as? StaticResourceReference.External)
+                    ?.takeIf { it.resourceClass == ResourceClass.BASEMAP_STYLE }
+                    ?.resourceKey
             }
-            require(distinctStyleRoutes == basemapStyleRoutes) {
+            require(styleKeys.distinct().size == basemapStyleRoutes) {
                 "a basemap style may be traversed at most once"
             }
         }
@@ -242,7 +234,8 @@ internal class FramePlanningCore(
         val selection = plan.basemapForCore()
         if (selection != null && (
                 selection.style !in 0 until request.basemapStyleCount ||
-                    selection.blend?.toStyle?.let { it !in 0 until request.basemapStyleCount } == true
+                    selection.blend?.toStyle?.let { it !in 0 until request.basemapStyleCount } == true ||
+                    selection.waterMask?.style?.let { it !in 0 until request.basemapStyleCount } == true
                 )
         ) {
             return FramePlanningOutcome.Failure(
@@ -322,6 +315,19 @@ internal class FramePlanningCore(
                 request.basemapStyleAt(blend.toStyle)?.let { style ->
                     external(style, ResourceClass.BASEMAP_STYLE)
                 }
+            }
+        }
+        // ADR 0098: the mask style traverses last, and only for a frame that reads it -- one that draws
+        // its basemap and carries a water treatment or a specular term. A mask whose locator is one the
+        // frame already traverses is not traversed twice: the renderer finds it by key either way.
+        plan.waterMaskInUse()?.let { mask ->
+            request.basemapStyleAt(mask.style)?.let { style ->
+                val already = references.any { reference ->
+                    reference is StaticResourceReference.External &&
+                        reference.resourceClass == ResourceClass.BASEMAP_STYLE &&
+                        reference.locator == style
+                }
+                if (!already) external(style, ResourceClass.BASEMAP_STYLE)
             }
         }
         for (sticker in plan.stickersForCore()) {

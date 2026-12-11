@@ -742,3 +742,16 @@ private fun ruleAt(
 
 private fun noDiagnosticAt(actualStage: PipelineStage, vararg allowedStages: PipelineStage): FailureRule? =
     if (actualStage in allowedStages) FailureRule.NoDiagnostic else null
+
+/**
+ * One per drawn frame some of whose ground tiles drew with no water mask (ADR 0098) -- never one per
+ * tile, for [groundPresentedProvisionallyDiagnostic]'s reason.
+ */
+internal fun waterMaskIncompleteDiagnostic(tileCount: Int): Diagnostic =
+    Diagnostic(
+        code = DiagnosticCode.WATER_MASK_INCOMPLETE,
+        severity = DiagnosticSeverity.WARNING,
+        stage = PipelineStage.DRAW,
+        limit = 0L,
+        actual = tileCount.toLong(),
+    )

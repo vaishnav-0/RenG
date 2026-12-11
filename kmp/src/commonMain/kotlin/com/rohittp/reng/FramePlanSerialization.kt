@@ -350,6 +350,7 @@ internal object BasemapBlendSerializer : KSerializer<BasemapBlend> {
 private class BasemapSelectionSurrogate(
     @SerialName("style") val style: Int = 0,
     @SerialName("blend") val blend: BasemapBlend? = null,
+    @SerialName("waterMask") val waterMask: WaterMask? = null,
 )
 
 internal object BasemapSelectionSerializer : KSerializer<BasemapSelection> {
@@ -358,12 +359,59 @@ internal object BasemapSelectionSerializer : KSerializer<BasemapSelection> {
     override fun serialize(encoder: Encoder, value: BasemapSelection) {
         encoder.encodeSerializableValue(
             delegate,
-            BasemapSelectionSurrogate(style = value.style, blend = value.blend),
+            BasemapSelectionSurrogate(style = value.style, blend = value.blend, waterMask = value.waterMask),
         )
     }
     override fun deserialize(decoder: Decoder): BasemapSelection {
         val value = decoder.decodeSerializableValue(delegate)
-        return BasemapSelection(style = value.style, blend = value.blend)
+        return BasemapSelection(style = value.style, blend = value.blend, waterMask = value.waterMask)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Water (ADR 0098)
+// ---------------------------------------------------------------------------------------------
+
+@Serializable
+@SerialName("WaterMask")
+private class WaterMaskSurrogate(
+    @SerialName("style") val style: Int,
+    @SerialName("resolution") val resolution: Int = WaterMask.DEFAULT_RESOLUTION,
+)
+
+internal object WaterMaskSerializer : KSerializer<WaterMask> {
+    private val delegate = WaterMaskSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: WaterMask) {
+        encoder.encodeSerializableValue(delegate, WaterMaskSurrogate(value.style, value.resolution))
+    }
+    override fun deserialize(decoder: Decoder): WaterMask {
+        val it = decoder.decodeSerializableValue(delegate)
+        return WaterMask(it.style, it.resolution)
+    }
+}
+
+@Serializable
+@SerialName("WaterTreatment")
+private class WaterTreatmentSurrogate(
+    @SerialName("red") val red: Float,
+    @SerialName("green") val green: Float,
+    @SerialName("blue") val blue: Float,
+    @SerialName("strength") val strength: Float = 1f,
+)
+
+internal object WaterTreatmentSerializer : KSerializer<WaterTreatment> {
+    private val delegate = WaterTreatmentSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: WaterTreatment) {
+        encoder.encodeSerializableValue(
+            delegate,
+            WaterTreatmentSurrogate(value.red, value.green, value.blue, value.strength),
+        )
+    }
+    override fun deserialize(decoder: Decoder): WaterTreatment {
+        val it = decoder.decodeSerializableValue(delegate)
+        return WaterTreatment(it.red, it.green, it.blue, it.strength)
     }
 }
 
@@ -850,6 +898,25 @@ internal object RimSerializer : KSerializer<Rim> {
     }
 }
 
+@Serializable
+@SerialName("Specular")
+private class SpecularSurrogate(
+    @SerialName("strength") val strength: Float,
+    @SerialName("shininess") val shininess: Float = Specular.DEFAULT_SHININESS,
+)
+
+internal object SpecularSerializer : KSerializer<Specular> {
+    private val delegate = SpecularSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: Specular) {
+        encoder.encodeSerializableValue(delegate, SpecularSurrogate(value.strength, value.shininess))
+    }
+    override fun deserialize(decoder: Decoder): Specular {
+        val it = decoder.decodeSerializableValue(delegate)
+        return Specular(it.strength, it.shininess)
+    }
+}
+
 /**
  * [Lighting.fadeZooms] travels as two optional numbers rather than as a range object, so a document
  * reads `"fadeStartZoom": 5.0, "fadeEndZoom": 6.0`; one without the other is rejected.
@@ -865,6 +932,7 @@ private class LightingSurrogate(
     @SerialName("rim") val rim: Rim? = null,
     @SerialName("fadeStartZoom") val fadeStartZoom: Double? = null,
     @SerialName("fadeEndZoom") val fadeEndZoom: Double? = null,
+    @SerialName("specular") val specular: Specular? = null,
 )
 
 internal object LightingSerializer : KSerializer<Lighting> {
@@ -882,6 +950,7 @@ internal object LightingSerializer : KSerializer<Lighting> {
                 rim = value.rim,
                 fadeStartZoom = value.fadeZooms?.start,
                 fadeEndZoom = value.fadeZooms?.endInclusive,
+                specular = value.specular,
             ),
         )
     }
@@ -903,6 +972,7 @@ internal object LightingSerializer : KSerializer<Lighting> {
             limbDarkening = it.limbDarkening,
             rim = it.rim,
             fadeZooms = fade,
+            specular = it.specular,
         )
     }
 }
@@ -927,6 +997,7 @@ private class FramePlanSurrogate(
     @SerialName("basemap") val basemap: BasemapSelection? = null,
     @SerialName("extendGroundPastPoles") val extendGroundPastPoles: Boolean? = null,
     @SerialName("lighting") val lighting: Lighting? = null,
+    @SerialName("water") val water: WaterTreatment? = null,
 )
 
 internal object FramePlanSerializer : KSerializer<FramePlan> {
@@ -949,6 +1020,7 @@ internal object FramePlanSerializer : KSerializer<FramePlan> {
                 basemap = value.basemap,
                 extendGroundPastPoles = value.extendGroundPastPoles,
                 lighting = value.lighting,
+                water = value.water,
             ),
         )
     }
@@ -968,6 +1040,7 @@ internal object FramePlanSerializer : KSerializer<FramePlan> {
             basemap = it.basemap,
             extendGroundPastPoles = it.extendGroundPastPoles,
             lighting = it.lighting,
+            water = it.water,
         )
     }
 }

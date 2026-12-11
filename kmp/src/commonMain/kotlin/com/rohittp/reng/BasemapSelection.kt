@@ -7,27 +7,41 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** The configured basemap style, and optional second style, drawn by one frame (ADR 0086). */
+/**
+ * The configured basemap style, an optional second style blended over it (ADR 0086), and an optional
+ * style rasterised as the frame's water mask (ADR 0098).
+ *
+ * @property waterMask The configured style drawn per ground tile as a water mask, or `null` for
+ *   none. Read by [FramePlan.water] and [Lighting.specular] and by nothing else; see [WaterMask]. It
+ *   must name a style other than [style] and [blend]'s `toStyle`.
+ */
 @kotlinx.serialization.Serializable(with = BasemapSelectionSerializer::class)
 public class BasemapSelection(
     style: Int = 0,
     blend: BasemapBlend? = null,
+    waterMask: WaterMask? = null,
 ) {
     public val style: Int
     public val blend: BasemapBlend?
+    public val waterMask: WaterMask?
 
     init {
         blend?.validateAgainst(style)
+        if (waterMask != null) {
+            require(waterMask.style != style) { "waterMask.style must differ from style" }
+            require(waterMask.style != blend?.toStyle) { "waterMask.style must differ from blend.toStyle" }
+        }
         this.style = style
         this.blend = blend
+        this.waterMask = waterMask
     }
 
     override fun equals(other: Any?): Boolean =
-        other is BasemapSelection && style == other.style && blend == other.blend
+        other is BasemapSelection && style == other.style && blend == other.blend && waterMask == other.waterMask
 
-    override fun hashCode(): Int = 31 * style + blend.hashCode()
+    override fun hashCode(): Int = 31 * (31 * style + blend.hashCode()) + waterMask.hashCode()
 
-    override fun toString(): String = "BasemapSelection(style=$style, blend=$blend)"
+    override fun toString(): String = "BasemapSelection(style=$style, blend=$blend, waterMask=$waterMask)"
 }
 
 /** A second configured style composited over a frame's primary style (ADR 0086). */

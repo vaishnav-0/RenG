@@ -191,6 +191,45 @@ internal class ResourceKeyDeriver(
     }
 
     /**
+     * The identity of one ADR 0098 water-mask tile: [basemapTile]'s fields for the mask style's tile
+     * at [resolution] texels a side, plus an eighth field naming it a mask. The extra field is what
+     * keeps a style rendered as a mask from ever sharing a key with the same style rendered as a
+     * basemap at the same size -- the two are different textures (one channel, box-averaged) -- and
+     * appending it leaves every existing basemap tile key exactly as it was.
+     */
+    internal fun waterMaskTile(
+        styleDigest: String,
+        tile: CanonicalBasemapTile,
+        resolution: Int,
+    ): DerivedResourceKey {
+        require(tile.lod >= 0 && tile.tileY >= 0 && tile.canonicalX >= 0) {
+            "a canonical basemap tile has non-negative coordinates"
+        }
+        require(resolution > 0) { "a water mask has a positive resolution" }
+        val identity = derive(
+            CanonicalBinary.root(CanonicalRootKind.BASEMAP_TILE) {
+                field(1, CanonicalBinary.u16(ResourceKind.BASEMAP_TILE.wireValue))
+                field(2, CanonicalBinary.exactUtf8(styleDigest))
+                field(3, CanonicalBinary.u64(tile.lod.toLong()))
+                field(4, CanonicalBinary.u64(tile.tileY.toLong()))
+                field(5, CanonicalBinary.u64(tile.canonicalX.toLong()))
+                field(6, CanonicalBinary.u64(resolution.toLong()))
+                field(7, CanonicalBinary.u64(resolution.toLong()))
+                field(8, CanonicalBinary.exactUtf8(WATER_MASK_KEY_MARKER))
+            },
+        )
+        return DerivedResourceKey(
+            key = ResourceKey(
+                kind = ResourceKind.BASEMAP_TILE,
+                stableId = identity.digest.lowercaseHex,
+                resourceClass = null,
+            ),
+            rawKey = null,
+            identity = identity,
+        )
+    }
+
+    /**
      * The identity of one **glTF primitive's** GPU geometry (vertex/index buffers) inside one GLB: the
      * mesh-and-primitive pair a parsed document names, scoped to the model that owns it. There is no
      * [ResourceLocator] here -- a primitive is not independently fetchable, it only exists nested inside
@@ -417,3 +456,6 @@ private val ResourceClass.wireValue: Int
     }
 
 private const val GEOMETRY_SHADER_PROFILE_WIRE_VALUE: Int = 1
+
+/** [ResourceKeyDeriver.waterMaskTile]'s eighth field. */
+private const val WATER_MASK_KEY_MARKER: String = "water-mask"

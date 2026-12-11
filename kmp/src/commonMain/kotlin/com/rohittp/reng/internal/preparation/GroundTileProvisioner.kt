@@ -2,6 +2,7 @@ package com.rohittp.reng.internal.preparation
 
 import com.rohittp.reng.PreparedGroundInstance
 import com.rohittp.reng.RGBA_BYTES_PER_PIXEL
+import com.rohittp.reng.RenGException
 import com.rohittp.reng.RenGMetricName
 import com.rohittp.reng.RenGRenderPriority
 import com.rohittp.reng.RendererConfiguration
@@ -10,21 +11,26 @@ import com.rohittp.reng.ResourceKey
 import com.rohittp.reng.ResourceLimits
 import com.rohittp.reng.internal.basemap.BasemapStyleManifest
 import com.rohittp.reng.internal.basemap.tileTimeRoutes
+import com.rohittp.reng.internal.cache.BoundedMemo
 import com.rohittp.reng.internal.firewall.BasemapEngineHost
 import com.rohittp.reng.internal.firewall.BasemapTilePixels
 import com.rohittp.reng.internal.firewall.BasemapTilePreparation
 import com.rohittp.reng.internal.firewall.PreparedBasemapTiles
 import com.rohittp.reng.internal.firewall.RenderedBasemapTile
+import com.rohittp.reng.internal.firewall.WATER_MASK_RENDER_SIZE_PIXELS
 import com.rohittp.reng.internal.gl.GlObjectRegistry
 import com.rohittp.reng.internal.gl.GroundTileWindow
 import com.rohittp.reng.internal.gl.ancestorOf
 import com.rohittp.reng.internal.gl.windowWithin
+import com.rohittp.reng.internal.identity.ResourceKeyDeriver
 import com.rohittp.reng.internal.metrics.EngineMetricRecorder
 import com.rohittp.reng.internal.planning.BasemapTileInstance
 import com.rohittp.reng.internal.planning.CanonicalBasemapTile
 import com.rohittp.reng.internal.planning.presentableFailedTiles
 import com.rohittp.reng.internal.readahead.RenderedTileCache
+import com.rohittp.reng.internal.thread.PlatformLock
 import com.rohittp.rentile.PreparedStyle
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Provisions a frame's ground tiles during `prepare`: which tiles the engine rasterises and under which
@@ -51,6 +57,13 @@ internal class GroundTileProvisioner(
      * between frames, which is what makes the residency filter sufficient there.
      */
     internal var batchRenderedTiles: MutableMap<ResourceKey, RenderedBasemapTile>? = null
+
+    /**
+     * Every water-mask tile this `prepareBatch` has already reduced, or `null` outside one (ADR 0098):
+     * [batchRenderedTiles]' memo, for masks, and for its reason -- nothing in a batch is drawn, so no
+     * mask becomes resident until the consumer draws.
+     */
+    internal var batchWaterMaskTiles: MutableMap<ResourceKey, PreparedWaterMaskTile>? = null
 
     /**
      * Pairs every unwrapped draw [instances] entry with the rendered tile it draws, by deriving RenG's
@@ -401,6 +414,152 @@ internal class GroundTileProvisioner(
         return null
     }
 
+    /**
+     * Rasterises and reduces the water-mask tiles [canonicalTiles] need under [style] at [resolution]
+     * texels a side (ADR 0098), skipping every tile whose mask is already resident or already reduced
+     * by this batch. Runs inside the mask style's own invocation, as [renderBasemapTiles] does.
+     *
+     * **Never fails the frame for a tile.** The mask is styling: a tile whose mask cannot be
+     * rasterised -- its source tile failed to download, or the engine refused the batch -- is simply
+     * left out, the draw finds neither it nor a resident ancestor's mask, draws the tile as dry land and
+     * reports `WATER_MASK_INCOMPLETE`. Only cancellation propagates.
+     *
+     * **No raw-tile reservation.** Each tile is rendered raw at [WATER_MASK_RENDER_SIZE_PIXELS] and
+     * reduced to [resolution] squared bytes before the next is kept, so the frame holds one byte per
+     * mask texel, which its CPU reservation is charged for with the rest of its tiles. The transient
+     * raw batch is bounded by `maximumTilesRasterisedPerFrame` exactly as a basemap batch is.
+     */
+    internal suspend fun renderWaterMaskTiles(
+        manifest: BasemapStyleManifest,
+        style: PreparedStyle,
+        canonicalTiles: List<CanonicalBasemapTile>,
+        resolution: Int,
+        accessMode: ResourceAccessMode,
+        priority: RenGRenderPriority,
+        residentAtSelection: MutableSet<ResourceKey>,
+    ): List<PreparedWaterMaskTile> {
+        basemapEngineHost.registerRoutes(
+            tileTimeRoutes(
+                manifest = manifest,
+                tiles = canonicalTiles,
+                accessMode = accessMode,
+                limits = configuration.resourceLimits,
+            ),
+        )
+        val memo = batchWaterMaskTiles
+        val kept = ArrayList<PreparedWaterMaskTile>()
+        val missing = ArrayList<CanonicalBasemapTile>(canonicalTiles.size)
+        for (tile in canonicalTiles) {
+            val key = waterMaskKey(style.digest, tile, resolution)
+            if (glObjectRegistry.resident(key) != null) {
+                residentAtSelection += key
+                continue
+            }
+            val remembered = memo?.get(key)
+            if (remembered != null) kept += remembered else missing += tile
+        }
+        // ADR 0057's budget, for masks: a tile left out with a resident ancestor mask is drawn
+        // through that ancestor's mask and rasterised by a later frame.
+        val budget = configuration.resourceLimits.maximumTilesRasterisedPerFrame
+        if (missing.size > budget) {
+            val deferred = missing.drop(budget).filter { tile ->
+                residentWaterMaskAncestorOf(style.digest, tile, resolution) != null
+            }
+            if (deferred.isNotEmpty()) missing.removeAll(deferred.toSet())
+        }
+        if (missing.isEmpty()) return kept
+        val prepared = try {
+            prepareWaterMaskBatch(style, missing)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: RenGException) {
+            // A mask that cannot be prepared is dry land, never a failed frame (ADR 0098).
+            null
+        } ?: return kept
+        val rendered = try {
+            prepared.use { batch ->
+                basemapEngineHost.renderTiles(
+                    batch,
+                    asRawPixels = true,
+                    priority = if (renderedTileCache != null) RenGRenderPriority.URGENT else priority,
+                )
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: RenGException) {
+            return kept
+        }
+        for (tile in rendered) {
+            val raw = tile.pixels as? BasemapTilePixels.Raw ?: continue
+            val reduced = PreparedWaterMaskTile(
+                key = waterMaskKey(style.digest, tile.tile, resolution),
+                tile = tile.tile,
+                side = resolution,
+                mask = reduceToWaterMask(raw.rgba, raw.widthPx, raw.heightPx, resolution),
+            )
+            kept += reduced
+            memo?.set(reduced.key, reduced)
+        }
+        return kept
+    }
+
+    /**
+     * [prepareFreshTiles]' tolerant path, always on for a mask: tiles whose colour sources could not be
+     * acquired are dropped and the rest asked for once more; anything else throws, and the caller
+     * treats that as no mask.
+     */
+    private suspend fun prepareWaterMaskBatch(
+        style: PreparedStyle,
+        missing: MutableList<CanonicalBasemapTile>,
+    ): PreparedBasemapTiles? {
+        val outcome = basemapEngineHost.prepareTilesReportingUnavailableColour(
+            style,
+            missing,
+            outputSizePixels = WATER_MASK_RENDER_SIZE_PIXELS,
+        )
+        val unavailable = when (outcome) {
+            is BasemapTilePreparation.Prepared -> return outcome.tiles
+            is BasemapTilePreparation.ColourUnavailable -> outcome
+        }
+        missing.removeAll(unavailable.tiles)
+        if (missing.isEmpty()) return null
+        return basemapEngineHost.prepareTiles(style, missing, outputSizePixels = WATER_MASK_RENDER_SIZE_PIXELS)
+    }
+
+    /**
+     * RenG's identity for [tile]'s ADR 0098 mask under [styleDigest] at [resolution], derived once and
+     * remembered: prepare and draw both ask for every visible tile's mask key every frame, which is ADR
+     * 0069's reason for remembering basemap tile keys. Guarded because a draw may overlap preparation.
+     */
+    internal fun waterMaskKey(styleDigest: String, tile: CanonicalBasemapTile, resolution: Int): ResourceKey {
+        val identity = WaterMaskKeyIdentity(styleDigest, tile, resolution)
+        waterMaskKeysLock.withLock { waterMaskKeys.get(identity) }?.let { return it }
+        val derived = ResourceKeyDeriver().waterMaskTile(styleDigest, tile, resolution).key
+        return waterMaskKeysLock.withLock { waterMaskKeys.putIfAbsent(identity, derived) }
+    }
+
+    private data class WaterMaskKeyIdentity(val styleDigest: String, val tile: CanonicalBasemapTile, val resolution: Int)
+
+    private val waterMaskKeys = BoundedMemo<WaterMaskKeyIdentity, ResourceKey>(MAXIMUM_REMEMBERED_WATER_MASK_KEYS)
+    private val waterMaskKeysLock = PlatformLock()
+
+    /**
+     * [residentAncestorOf] for water masks: the nearest ancestor whose mask is resident, with the window
+     * [tile] occupies in it, or `null`. What a tile whose own mask is not resident is drawn through.
+     */
+    internal fun residentWaterMaskAncestorOf(
+        styleDigest: String,
+        tile: CanonicalBasemapTile,
+        resolution: Int,
+    ): Pair<ResourceKey, GroundTileWindow>? {
+        for (levels in 1..tile.lod) {
+            val ancestor = ancestorOf(tile, levels) ?: return null
+            val key = waterMaskKey(styleDigest, ancestor, resolution)
+            if (glObjectRegistry.resident(key) != null) return key to windowWithin(tile, levels)
+        }
+        return null
+    }
+
     /** The registry identity used for [tile] after this provisioner's style-specific render. */
     internal fun renderedTextureKey(styleDigest: String, tile: CanonicalBasemapTile): ResourceKey =
         basemapEngineHost.renderedTileKey(styleDigest, tile)
@@ -446,3 +605,75 @@ internal class GroundTileProvisioner(
 
 /** A remembered raw tile's pixel array: the batch memo and the read-ahead cache remember only raw tiles here. */
 private fun RenderedBasemapTile.rawPixels(): ByteArray = (pixels as BasemapTilePixels.Raw).rgba
+
+/**
+ * One ground tile's ADR 0098 water mask, reduced and ready to upload: [side] squared bytes, row zero
+ * at the tile's north edge as every rendered tile has it, `0` dry and `255` water.
+ */
+internal class PreparedWaterMaskTile(
+    val key: ResourceKey,
+    val tile: CanonicalBasemapTile,
+    val side: Int,
+    val mask: ByteArray,
+) {
+    init {
+        require(side > 0 && mask.size == side * side) { "a water mask carries side squared bytes" }
+    }
+}
+
+/**
+ * Reduces one rendered, premultiplied RGBA tile of [width] by [height] to a [side]-square mask: each
+ * texel's value is the brightest of its red, green and blue -- so white water on black or on a
+ * transparent background reads `255` -- box-averaged over the whole block of rendered pixels the mask
+ * texel covers, rounded to nearest. A coastline's antialiased coverage therefore survives the
+ * reduction as an intermediate value rather than being thresholded away.
+ */
+internal fun reduceToWaterMask(rgba: ByteArray, width: Int, height: Int, side: Int): ByteArray {
+    require(width > 0 && height > 0 && rgba.size == width * height * 4) { "a rendered tile is width x height RGBA" }
+    require(side > 0 && width % side == 0 && height % side == 0) { "a mask side divides the rendered tile" }
+    val blockX = width / side
+    val blockY = height / side
+    val count = blockX * blockY
+    val mask = ByteArray(side * side)
+    for (maskRow in 0 until side) {
+        for (maskColumn in 0 until side) {
+            var sum = 0
+            for (y in maskRow * blockY until (maskRow + 1) * blockY) {
+                var offset = (y * width + maskColumn * blockX) * 4
+                repeat(blockX) {
+                    val red = rgba[offset].toInt() and 0xff
+                    val green = rgba[offset + 1].toInt() and 0xff
+                    val blue = rgba[offset + 2].toInt() and 0xff
+                    sum += maxOf(red, green, blue)
+                    offset += 4
+                }
+            }
+            mask[maskRow * side + maskColumn] = ((sum + count / 2) / count).toByte()
+        }
+    }
+    return mask
+}
+
+/** How many ADR 0098 mask keys [GroundTileProvisioner.waterMaskKey] remembers: several frames' worth. */
+private const val MAXIMUM_REMEMBERED_WATER_MASK_KEYS: Int = 4096
+
+/**
+ * What one prepared frame carries for its ADR 0098 water mask: present exactly when the frame reads a
+ * mask ([com.rohittp.reng.waterMaskInUse]), even when none of it could be rasterised.
+ *
+ * [styleDigest] is the compiled mask style's, or `null` when the style itself was unavailable -- then
+ * every tile draws as dry land. [tiles] are the masks this frame reduced; a tile whose mask was
+ * already resident at selection is not among them, exactly as a resident basemap tile is not among a
+ * frame's rendered tiles. [treatment] is the frame's own `FramePlan.water`.
+ */
+internal class PreparedWaterMask(
+    val styleDigest: String?,
+    val resolution: Int,
+    tiles: List<PreparedWaterMaskTile>,
+    val treatment: com.rohittp.reng.WaterTreatment?,
+) {
+    val tiles: List<PreparedWaterMaskTile> = ArrayList(tiles)
+
+    /** The CPU bytes the reduced masks hold, charged to the frame's reservation. */
+    val cpuBytes: Long get() = tiles.sumOf { it.mask.size.toLong() }
+}

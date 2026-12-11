@@ -163,6 +163,13 @@ internal class SceneGroundTile(
      * file happens.
      */
     val elevation: SceneTileDem? = null,
+    /**
+     * ADR 0098's one-channel water mask for this tile, or `null` when the frame reads none or this
+     * tile has none (it then draws as dry land).
+     */
+    val waterMask: Int? = null,
+    /** Which part of [waterMask] this tile occupies: the whole of it unless it is an ancestor's. */
+    val waterWindow: GroundTileWindow = GroundTileWindow.WHOLE,
 )
 
 /** One ground tile's DEM: the uploaded padded texture, and which part of it this tile reads. */
@@ -523,6 +530,13 @@ internal class SceneContent(
      * whoever assembles the scene has already compiled.
      */
     private val lighting: FrameLighting? = null,
+    /**
+     * ADR 0098's frame-wide water values, or `null` for a frame whose ground reads no water mask.
+     * When present, the ground draws through its pipeline's watered twin (lit or not, by [lighting]),
+     * which whoever assembles the scene has already compiled, and each [SceneGroundTile.waterMask]
+     * is that tile's mask.
+     */
+    private val water: GroundWaterFrame? = null,
 ) : GlFrameContent {
 
     /**
@@ -1092,6 +1106,8 @@ internal class SceneContent(
                     capTileSideLogicalPixels = (camera.worldSizeLogicalPixels / lodScale).toFloat(),
                     worldStripSide = tile.worldStrips?.sidePx?.toFloat() ?: 1f,
                     blendWorldStripSide = tile.blendWorldStrips?.sidePx?.toFloat() ?: 1f,
+                    waterMask = tile.waterMask,
+                    waterWindow = tile.waterWindow,
                     elevation = tile.elevation?.let { demTile ->
                         val tileDem = groundTileDemOf(demTile, tile.instance.lod)
                         MercatorGroundTileDem(
@@ -1126,6 +1142,8 @@ internal class SceneContent(
                         blendTexture = tile.blendTexture,
                         blendColourWindow = tile.blendColourWindow,
                         elevation = tileDem,
+                        waterMask = tile.waterMask,
+                        waterWindow = tile.waterWindow,
                     ),
                 )
                 if (tile.instance.tileY.toLong() == 0L) {
@@ -1141,6 +1159,8 @@ internal class SceneContent(
                             blendColourWindow = tile.blendColourWindow,
                             uvV = NORTH_POLAR_CAP_UV_V,
                             elevation = tileDem?.let { polarCapDem(it, north = true) },
+                            waterMask = tile.waterMask,
+                            waterWindow = tile.waterWindow,
                         ),
                     )
                 }
@@ -1154,6 +1174,8 @@ internal class SceneContent(
                             blendColourWindow = tile.blendColourWindow,
                             uvV = SOUTH_POLAR_CAP_UV_V,
                             elevation = tileDem?.let { polarCapDem(it, north = false) },
+                            waterMask = tile.waterMask,
+                            waterWindow = tile.waterWindow,
                         ),
                     )
                 }
@@ -1174,13 +1196,9 @@ internal class SceneContent(
                 val groundLighting = lighting?.ground
                 drawGround(
                     binding = binding,
-                    pipeline = if (groundLighting == null) {
-                        groundPipeline
-                    } else {
-                        requireNotNull(groundPipeline.litTwin) {
-                            "a lit Mercator ground must be drawn with its compiled lit twin (ADR 0097)"
-                        }
-                    },
+                    pipeline = groundPipeline.forTreatment(
+                        GroundTreatment.of(lit = groundLighting != null, water = water != null),
+                    ),
                     tiles = mercatorTiles(scene.groundTiles, camera),
                     // Mercator has no curvature claim on the granularity, so terrain's is the whole
                     // answer -- and `groundCellsPerTileSide` is still where it is spent, so the cap and
@@ -1189,6 +1207,7 @@ internal class SceneContent(
                     elevation = elevation,
                     blend = blendFrame,
                     lighting = groundLighting,
+                    water = water,
                 )
             }
 
@@ -1197,13 +1216,9 @@ internal class SceneContent(
                 val unlitGlobePipeline = requireNotNull(globeGroundPipeline) {
                     "a globe frame carrying ground tiles must be drawn with the globe ground pipeline"
                 }
-                val globePipeline = if (groundLighting == null) {
-                    unlitGlobePipeline
-                } else {
-                    requireNotNull(unlitGlobePipeline.litTwin) {
-                        "a lit globe ground must be drawn with its compiled lit twin (ADR 0097)"
-                    }
-                }
+                val globePipeline = unlitGlobePipeline.forTreatment(
+                    GroundTreatment.of(lit = groundLighting != null, water = water != null),
+                )
                 val unitSphereToClip = composeGlobeGroundUnitSphereToClip(camera)
                 val elevation = dem?.let {
                     GlobeGroundElevationFrame(
@@ -1234,6 +1249,7 @@ internal class SceneContent(
                     elevation = elevation,
                     blend = blendFrame,
                     lighting = groundLighting,
+                    water = water,
                 )
             }
         }

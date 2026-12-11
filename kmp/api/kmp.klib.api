@@ -69,6 +69,7 @@ final enum class com.rohittp.reng/DiagnosticCode : kotlin/Enum<com.rohittp.reng/
     enum entry STICKER_GROUND_UNAVAILABLE // com.rohittp.reng/DiagnosticCode.STICKER_GROUND_UNAVAILABLE|null[0]
     enum entry TERRAIN_COVERAGE_INCOMPLETE // com.rohittp.reng/DiagnosticCode.TERRAIN_COVERAGE_INCOMPLETE|null[0]
     enum entry TERRAIN_UNAVAILABLE // com.rohittp.reng/DiagnosticCode.TERRAIN_UNAVAILABLE|null[0]
+    enum entry WATER_MASK_INCOMPLETE // com.rohittp.reng/DiagnosticCode.WATER_MASK_INCOMPLETE|null[0]
 
     final val entries // com.rohittp.reng/DiagnosticCode.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<com.rohittp.reng/DiagnosticCode> // com.rohittp.reng/DiagnosticCode.entries.<get-entries>|<get-entries>#static(){}[0]
@@ -712,12 +713,14 @@ final class com.rohittp.reng/BasemapBlend { // com.rohittp.reng/BasemapBlend|nul
 }
 
 final class com.rohittp.reng/BasemapSelection { // com.rohittp.reng/BasemapSelection|null[0]
-    constructor <init>(kotlin/Int = ..., com.rohittp.reng/BasemapBlend? = ...) // com.rohittp.reng/BasemapSelection.<init>|<init>(kotlin.Int;com.rohittp.reng.BasemapBlend?){}[0]
+    constructor <init>(kotlin/Int = ..., com.rohittp.reng/BasemapBlend? = ..., com.rohittp.reng/WaterMask? = ...) // com.rohittp.reng/BasemapSelection.<init>|<init>(kotlin.Int;com.rohittp.reng.BasemapBlend?;com.rohittp.reng.WaterMask?){}[0]
 
     final val blend // com.rohittp.reng/BasemapSelection.blend|{}blend[0]
         final fun <get-blend>(): com.rohittp.reng/BasemapBlend? // com.rohittp.reng/BasemapSelection.blend.<get-blend>|<get-blend>(){}[0]
     final val style // com.rohittp.reng/BasemapSelection.style|{}style[0]
         final fun <get-style>(): kotlin/Int // com.rohittp.reng/BasemapSelection.style.<get-style>|<get-style>(){}[0]
+    final val waterMask // com.rohittp.reng/BasemapSelection.waterMask|{}waterMask[0]
+        final fun <get-waterMask>(): com.rohittp.reng/WaterMask? // com.rohittp.reng/BasemapSelection.waterMask.<get-waterMask>|<get-waterMask>(){}[0]
 
     final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/BasemapSelection.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.rohittp.reng/BasemapSelection.hashCode|hashCode(){}[0]
@@ -864,7 +867,7 @@ final class com.rohittp.reng/ExternalFrameLatch { // com.rohittp.reng/ExternalFr
 }
 
 final class com.rohittp.reng/FramePlan { // com.rohittp.reng/FramePlan|null[0]
-    constructor <init>(kotlin/Long, com.rohittp.reng/Camera, com.rohittp.reng/ProjectionMode = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin.collections/List<com.rohittp.reng/Sticker> = ..., kotlin.collections/List<com.rohittp.reng/Model> = ..., kotlin.collections/List<com.rohittp.reng/Geometry> = ..., com.rohittp.reng/Backdrop? = ..., com.rohittp.reng/Bloom? = ..., com.rohittp.reng/BasemapSelection? = ..., kotlin/Boolean? = ..., com.rohittp.reng/Lighting? = ...) // com.rohittp.reng/FramePlan.<init>|<init>(kotlin.Long;com.rohittp.reng.Camera;com.rohittp.reng.ProjectionMode;kotlin.Boolean;kotlin.Boolean;kotlin.collections.List<com.rohittp.reng.Sticker>;kotlin.collections.List<com.rohittp.reng.Model>;kotlin.collections.List<com.rohittp.reng.Geometry>;com.rohittp.reng.Backdrop?;com.rohittp.reng.Bloom?;com.rohittp.reng.BasemapSelection?;kotlin.Boolean?;com.rohittp.reng.Lighting?){}[0]
+    constructor <init>(kotlin/Long, com.rohittp.reng/Camera, com.rohittp.reng/ProjectionMode = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin.collections/List<com.rohittp.reng/Sticker> = ..., kotlin.collections/List<com.rohittp.reng/Model> = ..., kotlin.collections/List<com.rohittp.reng/Geometry> = ..., com.rohittp.reng/Backdrop? = ..., com.rohittp.reng/Bloom? = ..., com.rohittp.reng/BasemapSelection? = ..., kotlin/Boolean? = ..., com.rohittp.reng/Lighting? = ..., com.rohittp.reng/WaterTreatment? = ...) // com.rohittp.reng/FramePlan.<init>|<init>(kotlin.Long;com.rohittp.reng.Camera;com.rohittp.reng.ProjectionMode;kotlin.Boolean;kotlin.Boolean;kotlin.collections.List<com.rohittp.reng.Sticker>;kotlin.collections.List<com.rohittp.reng.Model>;kotlin.collections.List<com.rohittp.reng.Geometry>;com.rohittp.reng.Backdrop?;com.rohittp.reng.Bloom?;com.rohittp.reng.BasemapSelection?;kotlin.Boolean?;com.rohittp.reng.Lighting?;com.rohittp.reng.WaterTreatment?){}[0]
 
     final val backdrop // com.rohittp.reng/FramePlan.backdrop|{}backdrop[0]
         final fun <get-backdrop>(): com.rohittp.reng/Backdrop? // com.rohittp.reng/FramePlan.backdrop.<get-backdrop>|<get-backdrop>(){}[0]
@@ -892,6 +895,8 @@ final class com.rohittp.reng/FramePlan { // com.rohittp.reng/FramePlan|null[0]
         final fun <get-projectionMode>(): com.rohittp.reng/ProjectionMode // com.rohittp.reng/FramePlan.projectionMode.<get-projectionMode>|<get-projectionMode>(){}[0]
     final val stickers // com.rohittp.reng/FramePlan.stickers|{}stickers[0]
         final fun <get-stickers>(): kotlin.collections/List<com.rohittp.reng/Sticker> // com.rohittp.reng/FramePlan.stickers.<get-stickers>|<get-stickers>(){}[0]
+    final val water // com.rohittp.reng/FramePlan.water|{}water[0]
+        final fun <get-water>(): com.rohittp.reng/WaterTreatment? // com.rohittp.reng/FramePlan.water.<get-water>|<get-water>(){}[0]
 
     final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/FramePlan.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.rohittp.reng/FramePlan.hashCode|hashCode(){}[0]
@@ -966,7 +971,7 @@ final class com.rohittp.reng/GroundRectangle { // com.rohittp.reng/GroundRectang
 }
 
 final class com.rohittp.reng/Lighting { // com.rohittp.reng/Lighting|null[0]
-    constructor <init>(com.rohittp.reng/LightAnchor, kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., com.rohittp.reng/LimbDarkening? = ..., com.rohittp.reng/Rim? = ..., kotlin.ranges/ClosedRange<kotlin/Double>? = ...) // com.rohittp.reng/Lighting.<init>|<init>(com.rohittp.reng.LightAnchor;kotlin.Float;kotlin.Float;kotlin.Float;com.rohittp.reng.LimbDarkening?;com.rohittp.reng.Rim?;kotlin.ranges.ClosedRange<kotlin.Double>?){}[0]
+    constructor <init>(com.rohittp.reng/LightAnchor, kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., com.rohittp.reng/LimbDarkening? = ..., com.rohittp.reng/Rim? = ..., kotlin.ranges/ClosedRange<kotlin/Double>? = ..., com.rohittp.reng/Specular? = ...) // com.rohittp.reng/Lighting.<init>|<init>(com.rohittp.reng.LightAnchor;kotlin.Float;kotlin.Float;kotlin.Float;com.rohittp.reng.LimbDarkening?;com.rohittp.reng.Rim?;kotlin.ranges.ClosedRange<kotlin.Double>?;com.rohittp.reng.Specular?){}[0]
 
     final val ambient // com.rohittp.reng/Lighting.ambient|{}ambient[0]
         final fun <get-ambient>(): kotlin/Float // com.rohittp.reng/Lighting.ambient.<get-ambient>|<get-ambient>(){}[0]
@@ -980,6 +985,8 @@ final class com.rohittp.reng/Lighting { // com.rohittp.reng/Lighting|null[0]
         final fun <get-limbDarkening>(): com.rohittp.reng/LimbDarkening? // com.rohittp.reng/Lighting.limbDarkening.<get-limbDarkening>|<get-limbDarkening>(){}[0]
     final val rim // com.rohittp.reng/Lighting.rim|{}rim[0]
         final fun <get-rim>(): com.rohittp.reng/Rim? // com.rohittp.reng/Lighting.rim.<get-rim>|<get-rim>(){}[0]
+    final val specular // com.rohittp.reng/Lighting.specular|{}specular[0]
+        final fun <get-specular>(): com.rohittp.reng/Specular? // com.rohittp.reng/Lighting.specular.<get-specular>|<get-specular>(){}[0]
     final val terminatorSoftness // com.rohittp.reng/Lighting.terminatorSoftness|{}terminatorSoftness[0]
         final fun <get-terminatorSoftness>(): kotlin/Float // com.rohittp.reng/Lighting.terminatorSoftness.<get-terminatorSoftness>|<get-terminatorSoftness>(){}[0]
 
@@ -1391,6 +1398,26 @@ final class com.rohittp.reng/ShaderPair { // com.rohittp.reng/ShaderPair|null[0]
     }
 }
 
+final class com.rohittp.reng/Specular { // com.rohittp.reng/Specular|null[0]
+    constructor <init>(kotlin/Float, kotlin/Float = ...) // com.rohittp.reng/Specular.<init>|<init>(kotlin.Float;kotlin.Float){}[0]
+
+    final val shininess // com.rohittp.reng/Specular.shininess|{}shininess[0]
+        final fun <get-shininess>(): kotlin/Float // com.rohittp.reng/Specular.shininess.<get-shininess>|<get-shininess>(){}[0]
+    final val strength // com.rohittp.reng/Specular.strength|{}strength[0]
+        final fun <get-strength>(): kotlin/Float // com.rohittp.reng/Specular.strength.<get-strength>|<get-strength>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/Specular.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.rohittp.reng/Specular.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.rohittp.reng/Specular.toString|toString(){}[0]
+
+    final object Companion { // com.rohittp.reng/Specular.Companion|null[0]
+        final const val DEFAULT_SHININESS // com.rohittp.reng/Specular.Companion.DEFAULT_SHININESS|{}DEFAULT_SHININESS[0]
+            final fun <get-DEFAULT_SHININESS>(): kotlin/Float // com.rohittp.reng/Specular.Companion.DEFAULT_SHININESS.<get-DEFAULT_SHININESS>|<get-DEFAULT_SHININESS>(){}[0]
+
+        final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/Specular> // com.rohittp.reng/Specular.Companion.serializer|serializer(){}[0]
+    }
+}
+
 final class com.rohittp.reng/Sticker { // com.rohittp.reng/Sticker|null[0]
     constructor <init>(com.rohittp.reng/Placement, com.rohittp.reng/ResourceLocator, kotlin/Float = ..., com.rohittp.reng/BlendMode = ..., com.rohittp.reng/StickerShader? = ..., kotlin/Boolean = ..., kotlin/Int = ..., com.rohittp.reng/ExternalFrame? = ...) // com.rohittp.reng/Sticker.<init>|<init>(com.rohittp.reng.Placement;com.rohittp.reng.ResourceLocator;kotlin.Float;com.rohittp.reng.BlendMode;com.rohittp.reng.StickerShader?;kotlin.Boolean;kotlin.Int;com.rohittp.reng.ExternalFrame?){}[0]
 
@@ -1560,6 +1587,50 @@ final class com.rohittp.reng/Vector3 { // com.rohittp.reng/Vector3|null[0]
 
     final object Companion { // com.rohittp.reng/Vector3.Companion|null[0]
         final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/Vector3> // com.rohittp.reng/Vector3.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.rohittp.reng/WaterMask { // com.rohittp.reng/WaterMask|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int = ...) // com.rohittp.reng/WaterMask.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+
+    final val resolution // com.rohittp.reng/WaterMask.resolution|{}resolution[0]
+        final fun <get-resolution>(): kotlin/Int // com.rohittp.reng/WaterMask.resolution.<get-resolution>|<get-resolution>(){}[0]
+    final val style // com.rohittp.reng/WaterMask.style|{}style[0]
+        final fun <get-style>(): kotlin/Int // com.rohittp.reng/WaterMask.style.<get-style>|<get-style>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/WaterMask.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.rohittp.reng/WaterMask.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.rohittp.reng/WaterMask.toString|toString(){}[0]
+
+    final object Companion { // com.rohittp.reng/WaterMask.Companion|null[0]
+        final const val DEFAULT_RESOLUTION // com.rohittp.reng/WaterMask.Companion.DEFAULT_RESOLUTION|{}DEFAULT_RESOLUTION[0]
+            final fun <get-DEFAULT_RESOLUTION>(): kotlin/Int // com.rohittp.reng/WaterMask.Companion.DEFAULT_RESOLUTION.<get-DEFAULT_RESOLUTION>|<get-DEFAULT_RESOLUTION>(){}[0]
+
+        final val SUPPORTED_RESOLUTIONS // com.rohittp.reng/WaterMask.Companion.SUPPORTED_RESOLUTIONS|{}SUPPORTED_RESOLUTIONS[0]
+            final fun <get-SUPPORTED_RESOLUTIONS>(): kotlin.collections/Set<kotlin/Int> // com.rohittp.reng/WaterMask.Companion.SUPPORTED_RESOLUTIONS.<get-SUPPORTED_RESOLUTIONS>|<get-SUPPORTED_RESOLUTIONS>(){}[0]
+
+        final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/WaterMask> // com.rohittp.reng/WaterMask.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.rohittp.reng/WaterTreatment { // com.rohittp.reng/WaterTreatment|null[0]
+    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ...) // com.rohittp.reng/WaterTreatment.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+
+    final val blue // com.rohittp.reng/WaterTreatment.blue|{}blue[0]
+        final fun <get-blue>(): kotlin/Float // com.rohittp.reng/WaterTreatment.blue.<get-blue>|<get-blue>(){}[0]
+    final val green // com.rohittp.reng/WaterTreatment.green|{}green[0]
+        final fun <get-green>(): kotlin/Float // com.rohittp.reng/WaterTreatment.green.<get-green>|<get-green>(){}[0]
+    final val red // com.rohittp.reng/WaterTreatment.red|{}red[0]
+        final fun <get-red>(): kotlin/Float // com.rohittp.reng/WaterTreatment.red.<get-red>|<get-red>(){}[0]
+    final val strength // com.rohittp.reng/WaterTreatment.strength|{}strength[0]
+        final fun <get-strength>(): kotlin/Float // com.rohittp.reng/WaterTreatment.strength.<get-strength>|<get-strength>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/WaterTreatment.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.rohittp.reng/WaterTreatment.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.rohittp.reng/WaterTreatment.toString|toString(){}[0]
+
+    final object Companion { // com.rohittp.reng/WaterTreatment.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/WaterTreatment> // com.rohittp.reng/WaterTreatment.Companion.serializer|serializer(){}[0]
     }
 }
 

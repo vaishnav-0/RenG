@@ -64,6 +64,7 @@ class DiagnosticsAndFailuresTest {
                 "BLOOM_EMISSION_PRECISION_REDUCED",
                 "BASEMAP_STYLE_INDEX_OUT_OF_RANGE",
                 "STICKER_GROUND_UNAVAILABLE",
+                "WATER_MASK_INCOMPLETE",
             ),
             DiagnosticCode.entries.map { it.name },
         )

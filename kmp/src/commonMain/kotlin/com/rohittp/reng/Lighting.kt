@@ -22,9 +22,13 @@ import kotlin.math.sqrt
  * d     = clamp((N.L + terminatorSoftness) / (1 + terminatorSoftness), 0, 1)
  * limb  = mix(1 - limbDarkening.strength, 1, pow(max(N.V, 0), limbDarkening.exponent))
  * rim   = rim.colour * rim.strength * pow(1 - max(N.V, 0), rim.exponent) * alpha
- * lit   = min(colour.rgb * (ambient + diffuse * d) * limb + rim, alpha)
+ * lit   = min(colour.rgb * (ambient + diffuse * d) * limb + rim + spec, alpha)
  * drawn = mix(colour.rgb, lit, weight)
  * ```
+ *
+ * `spec` is zero unless the frame names a water mask and this lighting carries a [specular] term;
+ * then it is the glint over water, `spec = specular.strength * pow(max(R.V, 0), specular.shininess)
+ * * mask * alpha` with `R = reflect(-L, N)`, and zero wherever `N.L <= 0` (ADR 0098).
  *
  * `colour` is the basemap texel, premultiplied, so the clamp against its own `alpha` keeps the result
  * a valid premultiplied colour. `weight` is `1` unless [fadeZooms] fades it. `N` is the sphere's
@@ -50,7 +54,10 @@ import kotlin.math.sqrt
  * @property fadeZooms The zoom range over which the lighting fades out, or `null` for never. At
  *   `start` and below the frame is fully lit; at `end` and above it is drawn unlit, exactly as a
  *   frame without lighting; between, the ground mixes linearly between the two. Models keep the
- *   light at every zoom. A range with `start == end` switches at that zoom.
+ *   light at every zoom. A range with `start == end` switches at that zoom. The fade fades
+ *   [specular] with the rest of the ground's light.
+ * @property specular A glint on water, or `null` for none (ADR 0098). It reads the frame's water mask
+ *   ([BasemapSelection.waterMask]) and contributes nothing on a frame without one: land never glints.
  */
 @kotlinx.serialization.Serializable(with = LightingSerializer::class)
 public class Lighting(
@@ -61,6 +68,7 @@ public class Lighting(
     limbDarkening: LimbDarkening? = null,
     rim: Rim? = null,
     fadeZooms: ClosedRange<Double>? = null,
+    specular: Specular? = null,
 ) {
     public val anchor: LightAnchor
     public val ambient: Float
@@ -69,6 +77,7 @@ public class Lighting(
     public val limbDarkening: LimbDarkening?
     public val rim: Rim?
     public val fadeZooms: ClosedRange<Double>?
+    public val specular: Specular?
 
     init {
         val validatedAmbient = canonicalFloat(ambient, "ambient")
@@ -91,6 +100,7 @@ public class Lighting(
         this.limbDarkening = limbDarkening
         this.rim = rim
         this.fadeZooms = validatedFade
+        this.specular = specular
     }
 
     override fun equals(other: Any?): Boolean =
@@ -101,7 +111,8 @@ public class Lighting(
             terminatorSoftness == other.terminatorSoftness &&
             limbDarkening == other.limbDarkening &&
             rim == other.rim &&
-            fadeZooms == other.fadeZooms
+            fadeZooms == other.fadeZooms &&
+            specular == other.specular
 
     override fun hashCode(): Int {
         var result = anchor.hashCode()
@@ -111,13 +122,14 @@ public class Lighting(
         result = 31 * result + limbDarkening.hashCode()
         result = 31 * result + rim.hashCode()
         result = 31 * result + fadeZooms.hashCode()
+        result = 31 * result + specular.hashCode()
         return result
     }
 
     override fun toString(): String =
         "Lighting(anchor=$anchor, ambient=$ambient, diffuse=$diffuse, " +
             "terminatorSoftness=$terminatorSoftness, limbDarkening=$limbDarkening, rim=$rim, " +
-            "fadeZooms=$fadeZooms)"
+            "fadeZooms=$fadeZooms, specular=$specular)"
 
     public companion object {
         /** ADR 0026's ambient term, so a default [Lighting] keeps a model's balance of light. */
@@ -289,4 +301,44 @@ public class Rim(
 
     override fun toString(): String =
         "Rim(red=$red, green=$green, blue=$blue, strength=$strength, exponent=$exponent)"
+}
+
+/**
+ * A specular glint on water (ADR 0098): `strength * pow(max(R.V, 0), shininess)`, Phong's term with
+ * `R = reflect(-L, N)` the light mirrored about the ground's geometric normal (the sphere's on a
+ * globe, the map's up on a flat frame) and `V` the direction to the eye, scaled by the water mask and
+ * by the ground's own alpha, and added to the lit colour before its clamp.
+ *
+ * It is white light added, so a strong glint saturates toward white, as a sun on the sea does. It is
+ * zero wherever the surface faces away from the light (`N.L <= 0`), so the night side of a sunlit
+ * globe never glints, and zero on land, because land has no mask.
+ *
+ * @property strength How bright the glint is at its peak; non-negative. `0` adds nothing.
+ * @property shininess How tight the glint is; positive. Larger is a smaller, sharper highlight.
+ */
+@kotlinx.serialization.Serializable(with = SpecularSerializer::class)
+public class Specular(strength: Float, shininess: Float = DEFAULT_SHININESS) {
+    public val strength: Float
+    public val shininess: Float
+
+    init {
+        val validatedStrength = canonicalFloat(strength, "strength")
+        require(validatedStrength >= 0f) { "strength must be non-negative" }
+        val validatedShininess = canonicalFloat(shininess, "shininess")
+        require(validatedShininess > 0f) { "shininess must be positive" }
+        this.strength = validatedStrength
+        this.shininess = validatedShininess
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is Specular && strength == other.strength && shininess == other.shininess
+
+    override fun hashCode(): Int = 31 * strength.hashCode() + shininess.hashCode()
+
+    override fun toString(): String = "Specular(strength=$strength, shininess=$shininess)"
+
+    public companion object {
+        /** A glint a few degrees across on a globe: tight enough to read as the sun, not as a haze. */
+        public const val DEFAULT_SHININESS: Float = 32f
+    }
 }

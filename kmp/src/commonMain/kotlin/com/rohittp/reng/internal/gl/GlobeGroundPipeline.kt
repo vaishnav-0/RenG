@@ -321,6 +321,8 @@ internal class TerrainGlobeGroundProgram(
     val elevation: GroundElevationUniformLocations,
     /** ADR 0097's per-frame lighting uniforms, present only in a lit twin's program. */
     val lighting: GroundLightingUniformLocations? = null,
+    /** ADR 0098's water-mask uniforms, present only in a watered twin's program. */
+    val water: GroundWaterUniformLocations? = null,
 )
 
 internal class GlobeGroundMixedProgram(
@@ -340,6 +342,8 @@ internal class GlobeGroundMixedProgram(
     val elevation: GroundElevationUniformLocations? = null,
     /** ADR 0097's per-frame lighting uniforms, present only in a lit twin's program. */
     val lighting: GroundLightingUniformLocations? = null,
+    /** ADR 0098's water-mask uniforms, present only in a watered twin's program. */
+    val water: GroundWaterUniformLocations? = null,
 )
 
 /**
@@ -389,16 +393,31 @@ internal class GlobeGroundPipeline(
      * [MAXIMUM_GLOBE_GROUND_CELLS_PER_TILE_SIDE], so at most eight entries can ever exist.
      */
     val grids: MutableMap<Int, GlobeGroundGrid> = mutableMapOf(),
-    /** Whether every program here is an ADR 0097 lit twin; see [GroundPipeline.lit]. */
-    val lit: Boolean = false,
+    /** Which twin every program here is (ADR 0097, ADR 0098); see [GroundPipeline.treatment]. */
+    val treatment: GroundTreatment = GroundTreatment.PLAIN,
     /** ADR 0097's per-frame lighting uniforms in [program], present exactly when [lit]. */
     val lighting: GroundLightingUniformLocations? = null,
+    /** ADR 0098's water-mask uniforms in [program], present exactly when [treatment] reads water. */
+    val water: GroundWaterUniformLocations? = null,
     /**
-     * This pipeline's lit twin, compiled on the first lit globe frame by
-     * [ensureLitGlobeGroundPipeline] and sharing [grids]. Always `null` on a twin itself.
+     * This pipeline's twins by treatment, compiled on first use by [ensureGlobeGroundTwin] and sharing
+     * [grids]. Always empty on a twin itself.
      */
-    var litTwin: GlobeGroundPipeline? = null,
-)
+    val twins: MutableMap<GroundTreatment, GlobeGroundPipeline> = mutableMapOf(),
+) {
+    /** Whether every program here is an ADR 0097 lit twin; see [GroundPipeline.lit]. */
+    val lit: Boolean get() = treatment.lit
+
+    /** [GroundPipeline.forTreatment]'s globe counterpart. */
+    fun forTreatment(treatment: GroundTreatment): GlobeGroundPipeline =
+        if (treatment == GroundTreatment.PLAIN) {
+            this
+        } else {
+            requireNotNull(twins[treatment]) {
+                "a $treatment globe ground must be drawn with its compiled twin (ADR 0097/0098)"
+            }
+        }
+}
 
 internal sealed interface GlobeGroundPipelineResult {
     data class Created(val pipeline: GlobeGroundPipeline) : GlobeGroundPipelineResult
@@ -419,20 +438,21 @@ internal fun createGlobeGroundPipeline(
     cache = cache,
     deriver = deriver,
     terrainShading = terrainShading,
-    lit = false,
+    treatment = GroundTreatment.PLAIN,
     grids = mutableMapOf(),
 )
 
-/** [ensureLitGroundPipeline]'s globe counterpart: compiles [pipeline]'s lit twin on first use. */
-internal fun ensureLitGlobeGroundPipeline(
+/** [ensureGroundTwin]'s globe counterpart: compiles [pipeline]'s [treatment] twin on first use. */
+internal fun ensureGlobeGroundTwin(
     binding: GlBinding,
     dialect: ShaderDialect,
     cache: GlProgramCache,
     pipeline: GlobeGroundPipeline,
+    treatment: GroundTreatment,
     deriver: ResourceKeyDeriver = ResourceKeyDeriver(),
 ): FailureDescriptor? {
-    require(!pipeline.lit) { "a lit twin has no twin of its own" }
-    if (pipeline.litTwin != null) return null
+    require(pipeline.treatment == GroundTreatment.PLAIN) { "a twin has no twin of its own" }
+    if (treatment == GroundTreatment.PLAIN || pipeline.twins[treatment] != null) return null
     return when (
         val result = buildGlobeGroundPipeline(
             binding = binding,
@@ -440,50 +460,50 @@ internal fun ensureLitGlobeGroundPipeline(
             cache = cache,
             deriver = deriver,
             terrainShading = pipeline.terrainShading,
-            lit = true,
+            treatment = treatment,
             grids = pipeline.grids,
         )
     ) {
         is GlobeGroundPipelineResult.Created -> {
-            pipeline.litTwin = result.pipeline
+            pipeline.twins[treatment] = result.pipeline
             null
         }
         is GlobeGroundPipelineResult.Failed -> result.failure
     }
 }
 
-/** The flat globe pair, or its ADR 0097 lit twin, whose normals are both the sphere's. */
-private fun globeGroundShaderPair(lit: Boolean): ShaderPair = if (lit) {
-    ShaderPair(
-        vertexSource = litGroundVertexSource(
-            GLOBE_GROUND_VERTEX_SOURCE,
-            geometricNormal = GLOBE_GROUND_UP_GLSL,
-            lightNormal = GLOBE_GROUND_UP_GLSL,
-        ),
-        fragmentSource = litGroundFragmentSource(GROUND_FRAGMENT_SOURCE),
-    )
-} else {
-    GLOBE_GROUND_SHADER_PAIR
-}
+/** [ensureLitGroundPipeline]'s globe counterpart. */
+internal fun ensureLitGlobeGroundPipeline(
+    binding: GlBinding,
+    dialect: ShaderDialect,
+    cache: GlProgramCache,
+    pipeline: GlobeGroundPipeline,
+    deriver: ResourceKeyDeriver = ResourceKeyDeriver(),
+): FailureDescriptor? = ensureGlobeGroundTwin(binding, dialect, cache, pipeline, GroundTreatment.LIT, deriver)
+
+/** The flat globe pair under [treatment]; a lit twin's normals are both the sphere's. */
+private fun globeGroundShaderPair(treatment: GroundTreatment): ShaderPair = treatedGroundShaderPair(
+    treatment = treatment,
+    plain = GLOBE_GROUND_SHADER_PAIR,
+    unshadedFragment = GROUND_FRAGMENT_SOURCE,
+    geometricNormal = GLOBE_GROUND_UP_GLSL,
+    lightNormal = GLOBE_GROUND_UP_GLSL,
+)
 
 /**
  * The displacing globe pair, on [terrainGroundShaderPair]'s terms: lit, the unshaded fragment stage
  * is wrapped by the lighting and the diffuse term reads the terrain normal carried into globe-fixed
  * axes when shading is on, while limb darkening and the rim keep the sphere's own normal.
  */
-private fun terrainGlobeGroundShaderPair(terrainShading: Boolean, lit: Boolean): ShaderPair = when {
-    lit -> ShaderPair(
-        vertexSource = litGroundVertexSource(
-            if (terrainShading) TERRAIN_SHADED_GLOBE_GROUND_VERTEX_SOURCE else TERRAIN_GLOBE_GROUND_VERTEX_SOURCE,
-            geometricNormal = GLOBE_GROUND_UP_GLSL,
-            lightNormal = if (terrainShading) GLOBE_TERRAIN_NORMAL_GLSL else GLOBE_GROUND_UP_GLSL,
-            helpers = if (terrainShading) GLOBE_ENU_TO_GLOBE_GLSL else "",
-        ),
-        fragmentSource = litGroundFragmentSource(GROUND_FRAGMENT_SOURCE),
+private fun terrainGlobeGroundShaderPair(terrainShading: Boolean, treatment: GroundTreatment): ShaderPair =
+    treatedGroundShaderPair(
+        treatment = treatment,
+        plain = if (terrainShading) TERRAIN_SHADED_GLOBE_GROUND_SHADER_PAIR else TERRAIN_GLOBE_GROUND_SHADER_PAIR,
+        unshadedFragment = GROUND_FRAGMENT_SOURCE,
+        geometricNormal = GLOBE_GROUND_UP_GLSL,
+        lightNormal = if (terrainShading) GLOBE_TERRAIN_NORMAL_GLSL else GLOBE_GROUND_UP_GLSL,
+        helpers = if (terrainShading) GLOBE_ENU_TO_GLOBE_GLSL else "",
     )
-    terrainShading -> TERRAIN_SHADED_GLOBE_GROUND_SHADER_PAIR
-    else -> TERRAIN_GLOBE_GROUND_SHADER_PAIR
-}
 
 private fun buildGlobeGroundPipeline(
     binding: GlBinding,
@@ -491,10 +511,12 @@ private fun buildGlobeGroundPipeline(
     cache: GlProgramCache,
     deriver: ResourceKeyDeriver,
     terrainShading: Boolean,
-    lit: Boolean,
+    treatment: GroundTreatment,
     grids: MutableMap<Int, GlobeGroundGrid>,
 ): GlobeGroundPipelineResult {
-    val flatPair = globeGroundShaderPair(lit)
+    val lit = treatment.lit
+    val water = treatment.water
+    val flatPair = globeGroundShaderPair(treatment)
     val key = deriver.internalPipeline(InternalPipelineRole.GLOBE_GROUND, flatPair).key
     val vertexPlan = scanShaderProfile(flatPair.vertexSource)
         ?: return GlobeGroundPipelineResult.Failed(glOperationFailure(PipelineStage.GPU_RESOURCE, key))
@@ -508,7 +530,7 @@ private fun buildGlobeGroundPipeline(
         is GlProgramResult.Failed -> return GlobeGroundPipelineResult.Failed(result.failure)
     }
 
-    val terrainPair = terrainGlobeGroundShaderPair(terrainShading, lit)
+    val terrainPair = terrainGlobeGroundShaderPair(terrainShading, treatment)
     val terrainKey = deriver
         .internalPipeline(InternalPipelineRole.TERRAIN_GLOBE_GROUND, terrainPair)
         .key
@@ -579,11 +601,13 @@ private fun buildGlobeGroundPipeline(
                 ),
                 elevation = resolveGroundElevationUniforms(binding, terrainProgram),
                 lighting = if (lit) resolveGroundLightingUniforms(binding, terrainProgram) else null,
+                water = if (water) resolveGroundWaterUniforms(binding, terrainProgram) else null,
             ),
             terrainShading = terrainShading,
             grids = grids,
-            lit = lit,
+            treatment = treatment,
             lighting = if (lit) resolveGroundLightingUniforms(binding, program) else null,
+            water = if (water) resolveGroundWaterUniforms(binding, program) else null,
         ),
     )
 }
@@ -606,9 +630,9 @@ internal fun deleteGlobeGroundPipeline(
     }
     pipeline.grids.clear()
     deleteGlobeGroundPrograms(binding, cache, pipeline)
-    // The twin shares the grids just released, so only its programs remain to delete.
-    pipeline.litTwin?.let { twin -> deleteGlobeGroundPrograms(binding, cache, twin) }
-    pipeline.litTwin = null
+    // The twins share the grids just released, so only their programs remain to delete.
+    pipeline.twins.values.forEach { twin -> deleteGlobeGroundPrograms(binding, cache, twin) }
+    pipeline.twins.clear()
 }
 
 private fun deleteGlobeGroundPrograms(binding: GlBinding, cache: GlProgramCache, pipeline: GlobeGroundPipeline) {
@@ -627,18 +651,13 @@ internal fun ensureGlobeGroundMixedPrograms(
     deriver: ResourceKeyDeriver = ResourceKeyDeriver(),
 ): FailureDescriptor? {
     if (pipeline.mixed != null && pipeline.terrainMixed != null) return null
-    val mixedPair = if (pipeline.lit) {
-        ShaderPair(
-            vertexSource = litGroundVertexSource(
-                GLOBE_GROUND_MIXED_VERTEX_SOURCE,
-                geometricNormal = GLOBE_GROUND_UP_GLSL,
-                lightNormal = GLOBE_GROUND_UP_GLSL,
-            ),
-            fragmentSource = litGroundFragmentSource(GROUND_MIXED_FRAGMENT_SOURCE),
-        )
-    } else {
-        GLOBE_GROUND_MIXED_SHADER_PAIR
-    }
+    val mixedPair = treatedGroundShaderPair(
+        treatment = pipeline.treatment,
+        plain = GLOBE_GROUND_MIXED_SHADER_PAIR,
+        unshadedFragment = GROUND_MIXED_FRAGMENT_SOURCE,
+        geometricNormal = GLOBE_GROUND_UP_GLSL,
+        lightNormal = GLOBE_GROUND_UP_GLSL,
+    )
     val mixedKey = deriver.internalPipeline(
         role = InternalPipelineRole.GROUND_MIXED,
         shaderPair = mixedPair,
@@ -664,26 +683,13 @@ internal fun ensureGlobeGroundMixedPrograms(
             binding = binding,
             key = mixedKey,
             program = program,
-            lit = pipeline.lit,
+            treatment = pipeline.treatment,
         )
     }
 
-    val terrainMixedPair = if (pipeline.lit) {
-        ShaderPair(
-            vertexSource = litGroundVertexSource(
-                if (pipeline.terrainShading) {
-                    TERRAIN_SHADED_MIXED_GLOBE_GROUND_VERTEX_SOURCE
-                } else {
-                    TERRAIN_MIXED_GLOBE_GROUND_VERTEX_SOURCE
-                },
-                geometricNormal = GLOBE_GROUND_UP_GLSL,
-                lightNormal = if (pipeline.terrainShading) GLOBE_TERRAIN_NORMAL_GLSL else GLOBE_GROUND_UP_GLSL,
-                helpers = if (pipeline.terrainShading) GLOBE_ENU_TO_GLOBE_GLSL else "",
-            ),
-            fragmentSource = litGroundFragmentSource(GROUND_MIXED_FRAGMENT_SOURCE),
-        )
-    } else {
-        ShaderPair(
+    val terrainMixedPair = treatedGroundShaderPair(
+        treatment = pipeline.treatment,
+        plain = ShaderPair(
             vertexSource = if (pipeline.terrainShading) {
                 TERRAIN_SHADED_MIXED_GLOBE_GROUND_VERTEX_SOURCE
             } else {
@@ -694,8 +700,12 @@ internal fun ensureGlobeGroundMixedPrograms(
             } else {
                 GROUND_MIXED_FRAGMENT_SOURCE
             },
-        )
-    }
+        ),
+        unshadedFragment = GROUND_MIXED_FRAGMENT_SOURCE,
+        geometricNormal = GLOBE_GROUND_UP_GLSL,
+        lightNormal = if (pipeline.terrainShading) GLOBE_TERRAIN_NORMAL_GLSL else GLOBE_GROUND_UP_GLSL,
+        helpers = if (pipeline.terrainShading) GLOBE_ENU_TO_GLOBE_GLSL else "",
+    )
     val terrainMixedKey = deriver.internalPipeline(
         role = InternalPipelineRole.GROUND_MIXED,
         shaderPair = terrainMixedPair,
@@ -722,7 +732,7 @@ internal fun ensureGlobeGroundMixedPrograms(
             key = terrainMixedKey,
             program = program,
             terrain = true,
-            lit = pipeline.lit,
+            treatment = pipeline.treatment,
         )
     }
     return null
@@ -733,7 +743,7 @@ private fun globeGroundMixedProgram(
     key: ResourceKey,
     program: Int,
     terrain: Boolean = false,
-    lit: Boolean = false,
+    treatment: GroundTreatment = GroundTreatment.PLAIN,
 ): GlobeGroundMixedProgram = GlobeGroundMixedProgram(
     key = key,
     program = program,
@@ -759,7 +769,8 @@ private fun globeGroundMixedProgram(
         -1
     },
     elevation = if (terrain) resolveGroundElevationUniforms(binding, program) else null,
-    lighting = if (lit) resolveGroundLightingUniforms(binding, program) else null,
+    lighting = if (treatment.lit) resolveGroundLightingUniforms(binding, program) else null,
+    water = if (treatment.water) resolveGroundWaterUniforms(binding, program) else null,
 )
 
 /**
@@ -968,6 +979,10 @@ internal class ResolvedGlobeGroundTile(
      * opposite pole's row.
      */
     val uvV: FloatArray = ORDINARY_TILE_UV_V,
+    /** ADR 0098's water mask for this tile; see [ResolvedGroundTile.waterMask]. */
+    val waterMask: Int? = null,
+    /** Which part of [waterMask] this tile occupies, applied after [uvV]'s collapse like the colour's. */
+    val waterWindow: GroundTileWindow = GroundTileWindow.WHOLE,
 ) {
     init {
         require(edges.size == 4) { "a globe ground tile carries four edges" }
@@ -1116,6 +1131,7 @@ internal fun drawGlobeGround(
     elevation: GlobeGroundElevationFrame? = null,
     blend: GroundBlendFrame? = null,
     lighting: GroundLightingFrame? = null,
+    water: GroundWaterFrame? = null,
 ) {
     require(unitSphereToClip.size == 16) { "a model-view-projection matrix carries sixteen values" }
     if (tiles.isEmpty()) return
@@ -1124,6 +1140,9 @@ internal fun drawGlobeGround(
     }
     require((lighting != null) == pipeline.lit) {
         "a lit globe ground draws through the lit twin and an unlit one through the ordinary pipeline"
+    }
+    require((water != null) == pipeline.treatment.water) {
+        "a watered globe ground draws through a watered twin and only a watered ground does (ADR 0098)"
     }
 
     val grid = globeGroundGrid(binding, pipeline, cellsPerTileSide)
@@ -1227,6 +1246,14 @@ internal fun drawGlobeGround(
                 }
                 bindGroundLightingFrame(binding, requireNotNull(lightingLocations), lighting)
             }
+            if (water != null) {
+                val waterLocations = when {
+                    mixedProgram != null -> mixedProgram.water
+                    wantsDisplacement -> pipeline.terrain.water
+                    else -> pipeline.water
+                }
+                bindGroundWaterFrame(binding, requireNotNull(waterLocations), water)
+            }
         }
 
         val edgesLocation = if (mixedProgram != null) {
@@ -1288,6 +1315,16 @@ internal fun drawGlobeGround(
                 GL_TEXTURE0 + globeGroundBlendTextureUnit(wantsDisplacement = wantsDisplacement),
             )
             binding.bindTexture(GL_TEXTURE_2D, requireNotNull(tile.blendTexture))
+        }
+        if (water != null) {
+            val waterLocations = mixedProgram?.water ?: if (wantsDisplacement) pipeline.terrain.water else pipeline.water
+            bindGroundWaterTile(
+                binding = binding,
+                locations = requireNotNull(waterLocations),
+                mask = tile.waterMask,
+                window = tile.waterWindow,
+                fallbackTexture = tile.texture,
+            )
         }
         // Bind the target first so selecting unit zero also establishes the final active unit.
         binding.activeTexture(GL_TEXTURE0)

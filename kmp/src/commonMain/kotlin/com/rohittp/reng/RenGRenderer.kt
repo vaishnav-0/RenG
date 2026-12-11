@@ -105,8 +105,12 @@ import com.rohittp.reng.internal.gl.demDecodeCoefficients
 import com.rohittp.reng.internal.gl.drawFrame
 import com.rohittp.reng.internal.gl.ensureGlobeGroundMixedPrograms
 import com.rohittp.reng.internal.gl.ensureGroundMixedPrograms
-import com.rohittp.reng.internal.gl.ensureLitGlobeGroundPipeline
-import com.rohittp.reng.internal.gl.ensureLitGroundPipeline
+import com.rohittp.reng.internal.gl.ensureGlobeGroundTwin
+import com.rohittp.reng.internal.gl.ensureGroundTwin
+import com.rohittp.reng.internal.gl.GroundTreatment
+import com.rohittp.reng.internal.gl.GroundTileWindow
+import com.rohittp.reng.internal.gl.GroundWaterFrame
+import com.rohittp.reng.internal.gl.uploadWaterMaskTexture
 import com.rohittp.reng.internal.gl.resolveFrameLighting
 import com.rohittp.reng.internal.gl.FrameLighting
 import com.rohittp.reng.internal.gl.ensureExternalOesStickerProgram
@@ -124,6 +128,7 @@ import com.rohittp.reng.internal.gl.uploadTexture
 import com.rohittp.reng.internal.gl.withCapturedGlState
 import com.rohittp.reng.internal.gl.supportsExternalOes
 import com.rohittp.reng.internal.groundPresentedProvisionallyDiagnostic
+import com.rohittp.reng.internal.waterMaskIncompleteDiagnostic
 import com.rohittp.reng.internal.identity.AcceleratedSha256
 import com.rohittp.reng.internal.identity.DerivedResourceKey
 import com.rohittp.reng.internal.identity.ResourceKeyDeriver
@@ -176,6 +181,8 @@ import com.rohittp.reng.internal.preparation.GroundTileProvisioner
 import com.rohittp.reng.internal.preparation.PreparationSessionCoordinator
 import com.rohittp.reng.internal.preparation.PreparedFrameCpuBudget
 import com.rohittp.reng.internal.preparation.PreparedFrameOwnership
+import com.rohittp.reng.internal.preparation.PreparedWaterMask
+import com.rohittp.reng.internal.preparation.PreparedWaterMaskTile
 import com.rohittp.reng.internal.preparation.RawTileBudget
 import com.rohittp.reng.internal.preparation.SaturatingByteCounter
 import com.rohittp.reng.internal.preparation.buildResourceOperationDefinition
@@ -624,6 +631,7 @@ internal class RenGRenderer(
 
                 basemapEngineHost.withSharedOperation(accessMode) {
                     groundTileProvisioner.batchRenderedTiles = mutableMapOf()
+                    groundTileProvisioner.batchWaterMaskTiles = mutableMapOf()
                     // Capacity is reserved before the first frame owns anything, so publishing a
                     // completed item cannot itself become the OOM point which loses that ownership.
                     val provisional = ArrayList<RenGPreparedFrame>(plannedItems.size)
@@ -753,6 +761,7 @@ internal class RenGRenderer(
                         throw failure
                     } finally {
                         groundTileProvisioner.batchRenderedTiles = null
+                        groundTileProvisioner.batchWaterMaskTiles = null
                     }
                 }
             }.frames
@@ -953,13 +962,26 @@ internal class RenGRenderer(
             // driver's own basemap-style commit verbs, and never decoded as an image.
             val externalReferences = planned.staticResourceTraversalView
                 .filterIsInstance<StaticResourceReference.External>()
+            // ADR 0098: the water mask's style traverses last, and is told apart by key rather than by
+            // position, because a frame may carry a mask without a blend. Its reference is the configured
+            // one for its index, which is also what a mask sharing a locator with the primary or the blend
+            // style resolves to.
+            val waterMaskInUse = plan.waterMaskInUse()
+            val waterMaskStyleReference = waterMaskInUse?.let { mask ->
+                configuredStyleReferences.getOrNull(mask.style)?.takeIf { configured ->
+                    externalReferences.any { reference -> reference.resourceKey == configured.resourceKey }
+                }
+            }
             var primaryStyleReference: StaticResourceReference.External? = null
             var blendStyleReference: StaticResourceReference.External? = null
             externalReferences.forEach { reference ->
                 if (reference.resourceClass == ResourceClass.BASEMAP_STYLE) {
                     if (primaryStyleReference == null) {
                         primaryStyleReference = reference
-                    } else {
+                    } else if (
+                        blendStyleReference == null && plan.basemap?.blend != null &&
+                        reference.resourceKey != waterMaskStyleReference?.resourceKey
+                    ) {
                         blendStyleReference = reference
                     }
                 }
@@ -1057,6 +1079,7 @@ internal class RenGRenderer(
                 attemptConfiguredStyleSet(
                     primaryStyleIndex = primaryStyleIndex,
                     blendStyleIndex = blendStyleIndex,
+                    waterMaskStyleIndex = waterMaskStyleReference?.let { waterMaskInUse?.style },
                     accessMode = accessMode,
                     priority = priority,
                     leaseSink = leases,
@@ -1068,6 +1091,8 @@ internal class RenGRenderer(
             val acquired = acquireFrameResources(
                 primaryStyleReference = primaryStyleReference,
                 blendStyleReference = blendStyleReference,
+                waterMaskStyleReference = waterMaskStyleReference,
+                waterMaskResolution = waterMaskInUse?.resolution ?: WaterMask.DEFAULT_RESOLUTION,
                 imageReferences = imageReferences,
                 modelGlbReferences = modelGlbReferences,
                 canonicalTiles = groundCanonicalTiles,
@@ -1124,6 +1149,21 @@ internal class RenGRenderer(
                     preparedBasemapAndTerrainCpuBytes(acquired.basemapTiles, terrain),
                 ),
             )
+            // ADR 0098. Present whenever the frame reads a mask, even one that could not be rasterised,
+            // so the draw knows to draw through a watered program and to report the tiles it lacks.
+            val preparedWaterMask = waterMaskInUse?.let { mask ->
+                PreparedWaterMask(
+                    styleDigest = acquired.waterMaskStyleDigest,
+                    resolution = mask.resolution,
+                    tiles = acquired.waterMaskTiles,
+                    treatment = plan.water,
+                )
+            }
+            if (preparedWaterMask != null) {
+                frameOwnership.requirePreparedFrameCpuAdmission(
+                    cpuReservation.tryAddFrameOwned(preparedWaterMask.cpuBytes),
+                )
+            }
             // **One surface per frame, built here and spent in two places at two different times.**
             // A label anchor rides it during this `prepare()`, because ADR 0035 puts collision here
             // and never in a draw; a `GROUND_RELATIVE` sticker, model or geometry rides it at draw
@@ -1372,6 +1412,7 @@ internal class RenGRenderer(
                 bloom = plan.bloom,
                 lighting = plan.lighting,
                 basemapBlend = plan.basemap?.blend,
+                waterMask = preparedWaterMask,
                 terrain = terrain,
                 groundSurface = groundSurface,
                 labels = labels,
@@ -1755,6 +1796,7 @@ internal class RenGRenderer(
     private suspend fun attemptConfiguredStyleSet(
         primaryStyleIndex: Int?,
         blendStyleIndex: Int?,
+        waterMaskStyleIndex: Int?,
         accessMode: ResourceAccessMode,
         priority: RenGRenderPriority,
         leaseSink: MutableList<Lease>,
@@ -1763,7 +1805,9 @@ internal class RenGRenderer(
         if (configuredStyleReferences.isEmpty()) return emptyList()
         val acquiredStyles = ArrayList<CommittedBasemapStyleUpdate>(configuredStyleReferences.size)
         configuredStyleReferences.forEachIndexed { index, reference ->
-            if (index == primaryStyleIndex || index == blendStyleIndex) return@forEachIndexed
+            if (index == primaryStyleIndex || index == blendStyleIndex || index == waterMaskStyleIndex) {
+                return@forEachIndexed
+            }
             currentCoroutineContext().ensureActive()
             try {
                 val acquired = acquireFrameResources(
@@ -2000,12 +2044,15 @@ internal class RenGRenderer(
         manifestForPriming: Boolean = false,
         /** MODEL_TEXTURE keys used only by Geometry; validated and leased, but not decoded here. */
         lazyGeometryTextureKeys: Set<ResourceKey> = emptySet(),
+        /** ADR 0098's mask style, acquired beside the others; `null` for a frame that reads no mask. */
+        waterMaskStyleReference: StaticResourceReference.External? = null,
+        /** The side, in texels, each mask tile is reduced to. */
+        waterMaskResolution: Int = WaterMask.DEFAULT_RESOLUTION,
     ): FrameAcquisition {
-        val references = if (blendStyleReference == null) {
-            listOfNotNull(primaryStyleReference) + imageReferences + modelGlbReferences
-        } else {
-            listOfNotNull(primaryStyleReference, blendStyleReference) + imageReferences + modelGlbReferences
-        }
+        // A mask sharing a key with the primary or the blend style is that style: it is driven once.
+        val styleReferences = listOfNotNull(primaryStyleReference, blendStyleReference, waterMaskStyleReference)
+            .distinctBy { it.resourceKey }
+        val references = styleReferences + imageReferences + modelGlbReferences
         if (references.isEmpty()) {
             return FrameAcquisition(
                 decodedImagesByKey = emptyMap(),
@@ -2036,8 +2083,7 @@ internal class RenGRenderer(
             registration = fullDefinition,
         )
         val drivenKeys = driven.mapTo(HashSet()) { it.resourceKey }
-        primaryStyleReference?.let { reference -> drivenKeys += reference.resourceKey }
-        blendStyleReference?.let { reference -> drivenKeys += reference.resourceKey }
+        styleReferences.forEach { reference -> drivenKeys += reference.resourceKey }
         // The operation drives the style and what the shortcut left, but registers every identity the full
         // set carries, so a bypassed reference still takes part in collision checks. The shortcut bypasses
         // whole keys, so keeping the occurrences of the keys it left drives exactly the references it left.
@@ -2064,6 +2110,8 @@ internal class RenGRenderer(
         var blendBasemapStyleDigest: String? = null
         var observedBlendStyle: PreparedStyle? = null
         var observedBlendManifest: BasemapStyleManifest? = null
+        var waterMaskStyleDigest: String? = null
+        var waterMaskTiles: List<PreparedWaterMaskTile> = emptyList()
         var terrain: TerrainAcquisitionOutcome? = null
         var terrainExaggeration = 1.0
         var labelCandidates: AcquiredLabelCandidates? = null
@@ -2177,6 +2225,33 @@ internal class RenGRenderer(
                         }
                     }
                 }
+                if (waterMaskStyleReference != null && canonicalTiles.isNotEmpty()) {
+                    // ADR 0098. Never fails the frame: an unavailable style or manifest leaves the
+                    // digest null and every tile dry; tile failures are absorbed by the provisioner.
+                    val maskStyle = basemapEngineHost.currentPreparedStyle(
+                        styleKey = waterMaskStyleReference.resourceKey,
+                        contentDigest = residentCache.current(waterMaskStyleReference.resourceKey)?.stored?.contentDigest,
+                    )
+                    if (maskStyle != null) {
+                        try {
+                            val maskManifest = completedStyleManifest(waterMaskStyleReference)
+                            waterMaskTiles = groundTileProvisioner.renderWaterMaskTiles(
+                                manifest = maskManifest,
+                                style = maskStyle,
+                                canonicalTiles = canonicalTiles,
+                                resolution = waterMaskResolution,
+                                accessMode = accessMode,
+                                priority = priority,
+                                residentAtSelection = HashSet(),
+                            )
+                            waterMaskStyleDigest = maskStyle.digest
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: RenGException) {
+                            waterMaskTiles = emptyList()
+                        }
+                    }
+                }
             }
             drivenOutcome
         }
@@ -2273,6 +2348,8 @@ internal class RenGRenderer(
             blendBasemapStyleDigest = blendBasemapStyleDigest,
             blendPreparedStyle = observedBlendStyle,
             blendStyleManifest = observedBlendManifest,
+            waterMaskStyleDigest = waterMaskStyleDigest,
+            waterMaskTiles = waterMaskTiles,
             labelCandidates = labelCandidates,
             spriteAtlas = spriteAtlas,
             terrain = terrain,
@@ -2971,6 +3048,9 @@ internal class RenGRenderer(
                         if (resolved.provisionalTileCount > 0) {
                             stagedDiagnostics += groundPresentedProvisionallyDiagnostic(resolved.provisionalTileCount)
                         }
+                        if (resolved.unmaskedTileCount > 0) {
+                            stagedDiagnostics += waterMaskIncompleteDiagnostic(resolved.unmaskedTileCount)
+                        }
                         drawResolvedFrame(
                             backdropPipeline = backdrop,
                             frame = frame,
@@ -3356,20 +3436,28 @@ internal class RenGRenderer(
             resolveFrameLighting(lighting, resolvedCamera, frame.camera.zoom)
         }
         val litGround = frameLighting?.ground != null && sceneGroundTiles.isNotEmpty()
-        if (litGround) {
+        // ADR 0098. A frame that reads a water mask draws through a watered twin whether or not any
+        // tile found its mask: a tile without one is dry land in that program, not a reason to switch.
+        val groundWater = frame.waterMask?.takeIf { sceneGroundTiles.isNotEmpty() }?.let { mask ->
+            GroundWaterFrame.of(mask.treatment)
+        }
+        val groundTreatment = GroundTreatment.of(lit = litGround, water = groundWater != null)
+        if (groundTreatment != GroundTreatment.PLAIN) {
             val twinFailure = when (resolvedCamera) {
-                is ResolvedMercatorCamera -> ensureLitGroundPipeline(
+                is ResolvedMercatorCamera -> ensureGroundTwin(
                     binding = binding,
                     dialect = profile.dialect,
                     cache = programs,
                     pipeline = ground,
+                    treatment = groundTreatment,
                     deriver = geometryKeyDeriver,
                 )
-                is ResolvedGlobeCamera -> ensureLitGlobeGroundPipeline(
+                is ResolvedGlobeCamera -> ensureGlobeGroundTwin(
                     binding = binding,
                     dialect = profile.dialect,
                     cache = programs,
                     pipeline = requireNotNull(globeGround),
+                    treatment = groundTreatment,
                     deriver = geometryKeyDeriver,
                 )
             }
@@ -3382,16 +3470,14 @@ internal class RenGRenderer(
                     binding = binding,
                     dialect = profile.dialect,
                     cache = programs,
-                    pipeline = if (litGround) requireNotNull(ground.litTwin) else ground,
+                    pipeline = ground.forTreatment(groundTreatment),
                     deriver = geometryKeyDeriver,
                 )
                 is ResolvedGlobeCamera -> ensureGlobeGroundMixedPrograms(
                     binding = binding,
                     dialect = profile.dialect,
                     cache = programs,
-                    pipeline = requireNotNull(globeGround).let { globe ->
-                        if (litGround) requireNotNull(globe.litTwin) else globe
-                    },
+                    pipeline = requireNotNull(globeGround).forTreatment(groundTreatment),
                     deriver = geometryKeyDeriver,
                 )
             }
@@ -3414,6 +3500,7 @@ internal class RenGRenderer(
             surfaceDepthRenderbuffer = surface.depthRenderbuffer,
             // A frame with no ground to light keeps its models' light and draws no lit twin.
             lighting = if (litGround) frameLighting else frameLighting?.let { FrameLighting(null, it.model) },
+            water = groundWater,
         )
 
         return drawFrame(
@@ -3664,6 +3751,8 @@ internal class RenGRenderer(
             val tiles: List<SceneGroundTile>,
             /** How many of [tiles] were drawn from an ancestor rather than their own texture (ADR 0057). */
             val provisionalTileCount: Int = 0,
+            /** How many of [tiles] found no water mask at all and draw as dry land (ADR 0098). */
+            val unmaskedTileCount: Int = 0,
         ) : GroundTilesResult
 
         class Failed(val failure: FailureDescriptor) : GroundTilesResult
@@ -3722,6 +3811,86 @@ internal class RenGRenderer(
         groundLeases: MutableList<TextureLease>,
         groundPipeline: GroundPipeline,
         /** The captured binding (ADR 0054): uploads here overwrite texture units the host owns. */
+        binding: GlBinding,
+    ): GroundTilesResult {
+        val colour = resolveGroundColourTiles(frame, groundLeases, groundPipeline, binding)
+        val waterMask = frame.waterMask
+        if (colour !is GroundTilesResult.Resolved || waterMask == null || colour.tiles.isEmpty()) return colour
+        return resolveWaterMasks(colour, waterMask, groundLeases, binding)
+    }
+
+    /**
+     * Attaches each resolved ground tile's ADR 0098 water mask, on the terms [resolveGroundColourTiles]
+     * resolves its colour: the tile's own mask if it is resident or this frame reduced it, uploaded as
+     * a one-channel texture and registered under its own key in the same budget; otherwise the nearest
+     * resident ancestor's mask through the window the tile occupies in it; otherwise none.
+     *
+     * **None is dry land, never a failure.** A tile with no mask draws untinted and unglinted, and the
+     * frame counts it once for [DiagnosticCode.WATER_MASK_INCOMPLETE]. World copies of one canonical
+     * tile share one lookup.
+     */
+    private fun resolveWaterMasks(
+        colour: GroundTilesResult.Resolved,
+        waterMask: PreparedWaterMask,
+        groundLeases: MutableList<TextureLease>,
+        binding: GlBinding,
+    ): GroundTilesResult.Resolved {
+        val digest = waterMask.styleDigest
+        val reducedByKey = waterMask.tiles.associateBy { it.key }
+        val resolvedByTile = HashMap<CanonicalBasemapTile, Pair<Int, GroundTileWindow>?>()
+        fun maskOf(tile: CanonicalBasemapTile): Pair<Int, GroundTileWindow>? = resolvedByTile.getOrPut(tile) {
+            if (digest == null) return@getOrPut null
+            val key = groundTileProvisioner.waterMaskKey(digest, tile, waterMask.resolution)
+            val reused = glObjectRegistry.leaseResident(key)
+            if (reused != null) {
+                groundLeases += reused.lease
+                return@getOrPut reused.handle.name to GroundTileWindow.WHOLE
+            }
+            val reduced = reducedByKey[key]
+            if (reduced != null) {
+                val name = uploadWaterMaskTexture(binding, reduced.mask, reduced.side)
+                groundLeases += glObjectRegistry.registerTexture(
+                    key = key,
+                    handle = GlObjectHandle(type = GlObjectType.TEXTURE, name = name),
+                    byteSize = reduced.mask.size.toLong(),
+                )
+                return@getOrPut name to GroundTileWindow.WHOLE
+            }
+            val ancestor = groundTileProvisioner.residentWaterMaskAncestorOf(digest, tile, waterMask.resolution)
+                ?: return@getOrPut null
+            val (ancestorKey, window) = ancestor
+            val leased = glObjectRegistry.leaseResident(ancestorKey) ?: return@getOrPut null
+            groundLeases += leased.lease
+            leased.handle.name to window
+        }
+        var unmasked = 0
+        val tiles = colour.tiles.map { tile ->
+            val mask = maskOf(canonicalTileOf(tile.instance))
+            if (mask == null) unmasked += 1
+            SceneGroundTile(
+                instance = tile.instance,
+                texture = tile.texture,
+                colourWindow = tile.colourWindow,
+                blendTexture = tile.blendTexture,
+                blendColourWindow = tile.blendColourWindow,
+                worldStrips = tile.worldStrips,
+                blendWorldStrips = tile.blendWorldStrips,
+                elevation = tile.elevation,
+                waterMask = mask?.first,
+                waterWindow = mask?.second ?: GroundTileWindow.WHOLE,
+            )
+        }
+        return GroundTilesResult.Resolved(
+            tiles = tiles,
+            provisionalTileCount = colour.provisionalTileCount,
+            unmaskedTileCount = unmasked,
+        )
+    }
+
+    private fun resolveGroundColourTiles(
+        frame: RenGPreparedFrame,
+        groundLeases: MutableList<TextureLease>,
+        groundPipeline: GroundPipeline,
         binding: GlBinding,
     ): GroundTilesResult {
         val groundInstances = frame.groundInstances

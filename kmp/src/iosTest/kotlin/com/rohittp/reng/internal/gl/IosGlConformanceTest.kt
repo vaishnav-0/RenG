@@ -23,7 +23,9 @@ import com.rohittp.reng.runGeometryBlendReadbackSuite
 import com.rohittp.reng.LAYER_ORDER_READBACK_PIXELS
 import com.rohittp.reng.runLayerOrderReadbackSuite
 import com.rohittp.reng.LIGHTING_READBACK_PIXELS
+import com.rohittp.reng.WATER_READBACK_PIXELS
 import com.rohittp.reng.runLightingReadbackSuite
+import com.rohittp.reng.runWaterReadbackSuite
 import com.rohittp.reng.BLOOM_READBACK_PIXELS
 import com.rohittp.reng.runBloomReadbackSuite
 import com.rohittp.reng.runBloomPerElementReadbackSuite
@@ -332,6 +334,18 @@ class IosGlConformanceTest {
             binding.viewport(0, 0, LIGHTING_READBACK_PIXELS, LIGHTING_READBACK_PIXELS)
             binding.scissor(0, 0, LIGHTING_READBACK_PIXELS, LIGHTING_READBACK_PIXELS)
             runLightingReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+        } finally {
+            fixture.destroy()
+        }
+    }
+
+    @Test fun theWaterReadbackSuitePassesOnARealEaglContext() {
+        val fixture = EaglOffscreenContext.create()
+        try {
+            val binding = bindOrFail()
+            binding.viewport(0, 0, WATER_READBACK_PIXELS, WATER_READBACK_PIXELS)
+            binding.scissor(0, 0, WATER_READBACK_PIXELS, WATER_READBACK_PIXELS)
+            runWaterReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
         } finally {
             fixture.destroy()
         }

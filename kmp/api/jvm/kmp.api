@@ -127,11 +127,12 @@ public final class com/rohittp/reng/BasemapBlend$Companion {
 public final class com/rohittp/reng/BasemapSelection {
 	public static final field Companion Lcom/rohittp/reng/BasemapSelection$Companion;
 	public fun <init> ()V
-	public fun <init> (ILcom/rohittp/reng/BasemapBlend;)V
-	public synthetic fun <init> (ILcom/rohittp/reng/BasemapBlend;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ILcom/rohittp/reng/BasemapBlend;Lcom/rohittp/reng/WaterMask;)V
+	public synthetic fun <init> (ILcom/rohittp/reng/BasemapBlend;Lcom/rohittp/reng/WaterMask;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBlend ()Lcom/rohittp/reng/BasemapBlend;
 	public final fun getStyle ()I
+	public final fun getWaterMask ()Lcom/rohittp/reng/WaterMask;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -286,6 +287,7 @@ public final class com/rohittp/reng/DiagnosticCode : java/lang/Enum {
 	public static final field STICKER_GROUND_UNAVAILABLE Lcom/rohittp/reng/DiagnosticCode;
 	public static final field TERRAIN_COVERAGE_INCOMPLETE Lcom/rohittp/reng/DiagnosticCode;
 	public static final field TERRAIN_UNAVAILABLE Lcom/rohittp/reng/DiagnosticCode;
+	public static final field WATER_MASK_INCOMPLETE Lcom/rohittp/reng/DiagnosticCode;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/rohittp/reng/DiagnosticCode;
 	public static fun values ()[Lcom/rohittp/reng/DiagnosticCode;
@@ -361,8 +363,8 @@ public final class com/rohittp/reng/ExternalTextureTarget : java/lang/Enum {
 
 public final class com/rohittp/reng/FramePlan {
 	public static final field Companion Lcom/rohittp/reng/FramePlan$Companion;
-	public fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;)V
-	public synthetic fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;Lcom/rohittp/reng/WaterTreatment;)V
+	public synthetic fun <init> (JLcom/rohittp/reng/Camera;Lcom/rohittp/reng/ProjectionMode;ZZLjava/util/List;Ljava/util/List;Ljava/util/List;Lcom/rohittp/reng/Backdrop;Lcom/rohittp/reng/Bloom;Lcom/rohittp/reng/BasemapSelection;Ljava/lang/Boolean;Lcom/rohittp/reng/Lighting;Lcom/rohittp/reng/WaterTreatment;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBackdrop ()Lcom/rohittp/reng/Backdrop;
 	public final fun getBasemap ()Lcom/rohittp/reng/BasemapSelection;
@@ -377,6 +379,7 @@ public final class com/rohittp/reng/FramePlan {
 	public final fun getModels ()Ljava/util/List;
 	public final fun getProjectionMode ()Lcom/rohittp/reng/ProjectionMode;
 	public final fun getStickers ()Ljava/util/List;
+	public final fun getWater ()Lcom/rohittp/reng/WaterTreatment;
 	public fun hashCode ()I
 }
 
@@ -480,8 +483,8 @@ public final class com/rohittp/reng/Lighting {
 	public static final field Companion Lcom/rohittp/reng/Lighting$Companion;
 	public static final field DEFAULT_AMBIENT F
 	public static final field DEFAULT_DIFFUSE F
-	public fun <init> (Lcom/rohittp/reng/LightAnchor;FFFLcom/rohittp/reng/LimbDarkening;Lcom/rohittp/reng/Rim;Lkotlin/ranges/ClosedRange;)V
-	public synthetic fun <init> (Lcom/rohittp/reng/LightAnchor;FFFLcom/rohittp/reng/LimbDarkening;Lcom/rohittp/reng/Rim;Lkotlin/ranges/ClosedRange;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/rohittp/reng/LightAnchor;FFFLcom/rohittp/reng/LimbDarkening;Lcom/rohittp/reng/Rim;Lkotlin/ranges/ClosedRange;Lcom/rohittp/reng/Specular;)V
+	public synthetic fun <init> (Lcom/rohittp/reng/LightAnchor;FFFLcom/rohittp/reng/LimbDarkening;Lcom/rohittp/reng/Rim;Lkotlin/ranges/ClosedRange;Lcom/rohittp/reng/Specular;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAmbient ()F
 	public final fun getAnchor ()Lcom/rohittp/reng/LightAnchor;
@@ -489,6 +492,7 @@ public final class com/rohittp/reng/Lighting {
 	public final fun getFadeZooms ()Lkotlin/ranges/ClosedRange;
 	public final fun getLimbDarkening ()Lcom/rohittp/reng/LimbDarkening;
 	public final fun getRim ()Lcom/rohittp/reng/Rim;
+	public final fun getSpecular ()Lcom/rohittp/reng/Specular;
 	public final fun getTerminatorSoftness ()F
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -1147,6 +1151,22 @@ public final class com/rohittp/reng/ShaderValue$Vec4$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class com/rohittp/reng/Specular {
+	public static final field Companion Lcom/rohittp/reng/Specular$Companion;
+	public static final field DEFAULT_SHININESS F
+	public fun <init> (FF)V
+	public synthetic fun <init> (FFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getShininess ()F
+	public final fun getStrength ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/rohittp/reng/Specular$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
 public final class com/rohittp/reng/Sticker {
 	public static final field Companion Lcom/rohittp/reng/Sticker$Companion;
 	public fun <init> (Lcom/rohittp/reng/Placement;Lcom/rohittp/reng/ResourceLocator;FLcom/rohittp/reng/BlendMode;Lcom/rohittp/reng/StickerShader;ZILcom/rohittp/reng/ExternalFrame;)V
@@ -1283,6 +1303,40 @@ public final class com/rohittp/reng/Vector3 {
 }
 
 public final class com/rohittp/reng/Vector3$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/rohittp/reng/WaterMask {
+	public static final field Companion Lcom/rohittp/reng/WaterMask$Companion;
+	public static final field DEFAULT_RESOLUTION I
+	public fun <init> (II)V
+	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getResolution ()I
+	public final fun getStyle ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/rohittp/reng/WaterMask$Companion {
+	public final fun getSUPPORTED_RESOLUTIONS ()Ljava/util/Set;
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/rohittp/reng/WaterTreatment {
+	public static final field Companion Lcom/rohittp/reng/WaterTreatment$Companion;
+	public fun <init> (FFFF)V
+	public synthetic fun <init> (FFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBlue ()F
+	public final fun getGreen ()F
+	public final fun getRed ()F
+	public final fun getStrength ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/rohittp/reng/WaterTreatment$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 

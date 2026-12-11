@@ -68,6 +68,8 @@ internal fun adr0026ModelLight(camera: ResolvedFrameCamera): ModelLight = ModelL
  * - [limb] is `(strength, exponent)`; strength `0` when the frame has no limb darkening.
  * - [rim] is `(red * strength, green * strength, blue * strength, exponent)`; all zero but the
  *   exponent when the frame has no rim.
+ * - [specular] is ADR 0098's `(strength, shininess)`; `(0, 1)` when the lighting carries none. Only a
+ *   program that reads a water mask declares it, so a frame without one never sets it.
  */
 internal class GroundLightingFrame(
     val clipToView: FloatArray,
@@ -76,10 +78,11 @@ internal class GroundLightingFrame(
     val terms: FloatArray,
     val limb: FloatArray,
     val rim: FloatArray,
+    val specular: FloatArray = floatArrayOf(0f, 1f),
 ) {
     init {
         require(clipToView.size == 16 && normalToView.size == 16) { "lighting matrices carry sixteen values" }
-        require(direction.size == 3 && terms.size == 4 && limb.size == 2 && rim.size == 4) {
+        require(direction.size == 3 && terms.size == 4 && limb.size == 2 && rim.size == 4 && specular.size == 2) {
             "lighting vectors carry their documented component counts"
         }
     }
@@ -124,6 +127,10 @@ internal fun resolveFrameLighting(
                 (rim?.green ?: 0f) * (rim?.strength ?: 0f),
                 (rim?.blue ?: 0f) * (rim?.strength ?: 0f),
                 rim?.exponent ?: 1f,
+            ),
+            specular = floatArrayOf(
+                lighting.specular?.strength ?: 0f,
+                lighting.specular?.shininess ?: 1f,
             ),
         )
     }

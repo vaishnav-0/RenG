@@ -118,3 +118,8 @@ as far; least-recently-used eviction returns it after.
 plan that leaves it alone keeps the identity it had (the `Geometry.blend` precedent). A selection of index
 0 with no blend is encoded, and differs in identity from `null` while drawing the same pixels: consumers
 should send `null`.
+
+**Amended by ADR 0098.** A `BasemapSelection` may also name a `waterMask` style, a third style a frame
+may traverse. Its tiles are rasterised over the same selection, reduced to one channel and sampled on
+texture unit 7 alongside this ADR's paired target, in the same one ground draw; a mask may not name the
+primary style or the blend target.

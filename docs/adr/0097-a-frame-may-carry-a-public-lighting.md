@@ -72,3 +72,8 @@ pixels, and in other runs six alternating unlit and lit renders of the same came
 GPU never showed it. `LightingReadbackSuite`'s switch case therefore tolerates one sample in twenty without
 ground and prints which frame lacked it. The cause, in globe ground coverage or tile residency, is not
 investigated here.
+
+**Amended by ADR 0098.** Specular highlights and water masks arrived in the next cycle as planned, but as a
+mask style rasterised per tile rather than a second paired texture: `Lighting.specular` adds a Phong glint
+that only water receives, and `FramePlan.water` tints water before this formula lights it. This ADR's fade
+weighs the glint and not the tint.

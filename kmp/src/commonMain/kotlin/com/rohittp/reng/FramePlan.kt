@@ -65,6 +65,16 @@ public class FramePlan(
      * Appended after [extendGroundPastPoles] for the ABI reason [backdrop] records.
      */
     lighting: Lighting? = null,
+    /**
+     * How this frame recolours water (ADR 0098), or `null` for not at all.
+     *
+     * It reads the water mask [basemap] names ([BasemapSelection.waterMask]) and is a no-op without
+     * one; with one, water is tinted toward the treatment's colour while keeping its own shading. It
+     * is styling rather than light, so it applies with or without [lighting] and does not fade.
+     *
+     * Appended after [lighting] for the ABI reason [backdrop] records.
+     */
+    water: WaterTreatment? = null,
 ) {
     public val frameIndex: Long
     public val camera: Camera
@@ -94,6 +104,7 @@ public class FramePlan(
     public val basemap: BasemapSelection?
     public val extendGroundPastPoles: Boolean?
     public val lighting: Lighting?
+    public val water: WaterTreatment?
 
     init {
         require(frameIndex >= 0L) { "frameIndex must be non-negative" }
@@ -116,6 +127,7 @@ public class FramePlan(
         this.basemap = basemap
         this.extendGroundPastPoles = extendGroundPastPoles
         this.lighting = lighting
+        this.water = water
     }
 
     override fun equals(other: Any?): Boolean =
@@ -132,7 +144,8 @@ public class FramePlan(
             bloom == other.bloom &&
             basemap == other.basemap &&
             extendGroundPastPoles == other.extendGroundPastPoles &&
-            lighting == other.lighting
+            lighting == other.lighting &&
+            water == other.water
 
     override fun hashCode(): Int {
         var result = frameIndex.hashCode()
@@ -148,6 +161,7 @@ public class FramePlan(
         result = 31 * result + basemap.hashCode()
         result = 31 * result + extendGroundPastPoles.hashCode()
         result = 31 * result + lighting.hashCode()
+        result = 31 * result + water.hashCode()
         return result
     }
 
@@ -167,3 +181,14 @@ internal fun FramePlan.backdropForCore(): Backdrop? = backdrop
 internal fun FramePlan.bloomForCore(): Bloom? = bloom
 
 internal fun FramePlan.basemapForCore(): BasemapSelection? = basemap
+
+/**
+ * The water mask this frame actually reads (ADR 0098), or `null` when nothing would: a mask is
+ * acquired and rasterised only for a frame that draws its basemap and carries a water treatment or a
+ * specular term. A frame that names a mask and reads none of it is the frame without one.
+ */
+internal fun FramePlan.waterMaskInUse(): WaterMask? {
+    val mask = basemap?.waterMask ?: return null
+    if (!drawBasemap) return null
+    return if (water != null || lighting?.specular != null) mask else null
+}

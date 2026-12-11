@@ -776,11 +776,16 @@ internal class BasemapEngineHost(
          * moment can belong to a foreground `prepare` in any mode, and the worker's tiles are not its.
          */
         accessMode: RenGResourceAccessMode? = null,
+        /**
+         * The side the tiles are drawn at, or `null` for this host's [tileOutputSizePixels]. ADR 0098's
+         * water masks pass [WATER_MASK_RENDER_SIZE_PIXELS]; every basemap tile takes the default.
+         */
+        outputSizePixels: Int? = null,
     ): PreparedBasemapTiles {
         requireOpen()
         val distinct = tiles.distinct()
-        val batch = engineCall { prepareEngineBatch(style, distinct, accessMode) }
-        return PreparedBasemapTiles(batch, style, distinct)
+        val batch = engineCall { prepareEngineBatch(style, distinct, accessMode, outputSizePixels) }
+        return PreparedBasemapTiles(batch, style, distinct, outputSizePixels ?: tileOutputSizePixels)
     }
 
     /**
@@ -808,11 +813,13 @@ internal class BasemapEngineHost(
     suspend fun prepareTilesReportingUnavailableColour(
         style: PreparedStyle,
         tiles: List<CanonicalBasemapTile>,
+        /** [prepareTiles]' parameter of the same name. */
+        outputSizePixels: Int? = null,
     ): BasemapTilePreparation {
         requireOpen()
         val distinct = tiles.distinct()
         val batch = try {
-            prepareEngineBatch(style, distinct, accessMode = null)
+            prepareEngineBatch(style, distinct, accessMode = null, outputSizePixels = outputSizePixels)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (rengFailure: RenGException) {
@@ -824,7 +831,9 @@ internal class BasemapEngineHost(
             val unavailable = unavailableColourTilesOf(engineFailure, distinct) ?: throw failure
             return BasemapTilePreparation.ColourUnavailable(unavailable, failure)
         }
-        return BasemapTilePreparation.Prepared(PreparedBasemapTiles(batch, style, distinct))
+        return BasemapTilePreparation.Prepared(
+            PreparedBasemapTiles(batch, style, distinct, outputSizePixels ?: tileOutputSizePixels),
+        )
     }
 
     /** The one `prepareBatch` both preparation entry points make, so their arguments cannot drift apart. */
@@ -832,10 +841,15 @@ internal class BasemapEngineHost(
         style: PreparedStyle,
         distinct: List<CanonicalBasemapTile>,
         accessMode: RenGResourceAccessMode?,
+        outputSizePixels: Int? = null,
     ): PreparedBatch = engine.prepareBatch(
         style = style,
         tiles = distinct.map(::engineTileIdOf),
-        options = renderOptions,
+        options = if (outputSizePixels == null || outputSizePixels == tileOutputSizePixels) {
+            renderOptions
+        } else {
+            renderOptions.copy(outputSizePx = outputSizePixels)
+        },
         resourceAccess = engineAccessModeOf(
             accessMode ?: activeOperation?.accessMode ?: RenGResourceAccessMode.NORMAL,
         ),
@@ -938,7 +952,16 @@ internal class BasemapEngineHost(
                 // Through the memo, not basemapTileKey directly: provisioning already asked for this
                 // tile's key to test residency, so deriving it again here re-ran the canonical root and
                 // SHA-256 that ADR 0069 exists to run once. Same function of the same inputs.
-                key = rememberedTileKey(styleDigest, tile),
+                key = if (prepared.outputSizePixels == tileOutputSizePixels) {
+                    rememberedTileKey(styleDigest, tile)
+                } else {
+                    basemapTileKey(
+                        styleDigest,
+                        tile,
+                        OutputPixelSize(prepared.outputSizePixels, prepared.outputSizePixels),
+                        sha256,
+                    )
+                },
                 tile = tile,
                 pixels = pixels,
                 contentKey = contentKey,
@@ -1608,6 +1631,8 @@ internal class PreparedBasemapTiles(
     internal val batch: PreparedBatch,
     internal val style: PreparedStyle,
     internal val tiles: List<CanonicalBasemapTile>,
+    /** The side these tiles are drawn at: the host's own unless ADR 0098 asked for a mask's. */
+    internal val outputSizePixels: Int,
 ) : AutoCloseable {
     override fun close() {
         batch.close()
@@ -1800,3 +1825,10 @@ internal data class ReadAheadWarmSummary(
     val alreadyCached: Int,
     val failed: Int,
 )
+
+/**
+ * The side ADR 0098 rasterises a water-mask tile at before reducing it: the smallest output tile the
+ * engine draws. A mask is box-averaged down from here to its own resolution, which is why every
+ * supported mask resolution divides it.
+ */
+internal const val WATER_MASK_RENDER_SIZE_PIXELS: Int = 256

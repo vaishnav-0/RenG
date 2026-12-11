@@ -119,6 +119,7 @@ class FramePlanSerializationTest {
                             feather = 0.125f,
                         ),
                     ),
+                    waterMask = WaterMask(style = 0, resolution = 64),
                 ),
                 extendGroundPastPoles = false,
                 lighting = Lighting(
@@ -129,7 +130,9 @@ class FramePlanSerializationTest {
                     limbDarkening = LimbDarkening(strength = 0.4f, exponent = 0.75f),
                     rim = Rim(red = 0.25f, green = 0.5f, blue = 1f, strength = 0.8f, exponent = 3f),
                     fadeZooms = 4.5..6.0,
+                    specular = Specular(strength = 0.35f, shininess = 16f),
                 ),
+                water = WaterTreatment(red = 0.05f, green = 0.2f, blue = 0.45f, strength = 0.75f),
             )
         }
 
@@ -179,6 +182,8 @@ class FramePlanSerializationTest {
             // Lighting + LightAnchor.Camera + LimbDarkening + Rim (ADR 0097)
             "anchor", "direction", "ambient", "diffuse", "terminatorSoftness", "limbDarkening", "rim",
             "fadeStartZoom", "fadeEndZoom", "strength", "exponent", "red", "green", "blue",
+            // WaterMask + Specular + WaterTreatment (ADR 0098)
+            "waterMask", "resolution", "specular", "shininess", "water",
             // Camera
             "latitude", "unwrappedLongitude", "zoom", "bearing", "pitch",
             // Placement
@@ -235,6 +240,11 @@ class FramePlanSerializationTest {
             "a fade that ends before it starts" to valid.replace("\"fadeEndZoom\":6.0", "\"fadeEndZoom\":4.0"),
             "a fade with no end" to valid.replace(",\"fadeEndZoom\":6.0", ""),
             "a camera light with no direction" to valid.replace("\"direction\":{\"x\":0.55,\"y\":0.68,\"z\":-0.45}", "\"direction\":{\"x\":0.0,\"y\":0.0,\"z\":0.0}"),
+            "a water mask resolution the renderer does not draw" to valid.replace("\"resolution\":64", "\"resolution\":100"),
+            "a water mask on the primary style" to valid.replace("\"waterMask\":{\"style\":0", "\"waterMask\":{\"style\":1"),
+            "a water strength above one" to valid.replace("\"strength\":0.75", "\"strength\":1.75"),
+            "a specular with no shininess" to valid.replace("\"shininess\":16.0", "\"shininess\":0.0"),
+            "a negative specular" to valid.replace("\"strength\":0.35", "\"strength\":-0.35"),
             "limb darkening stronger than one" to valid.replace("\"strength\":0.4", "\"strength\":1.4"),
             "ground-relative altitude on a screen-anchored position" to
                 valid.replace("\"positionMode\":\"MAP\"", "\"positionMode\":\"SCREEN\""),

@@ -76,6 +76,14 @@ public enum class DiagnosticCode {
      * does not report it. Appended last, so no existing constant's ordinal moves.
      */
     STICKER_GROUND_UNAVAILABLE,
+
+    /**
+     * `actual` of this frame's ground tiles were drawn with no water mask (ADR 0098): the mask style
+     * could not be rasterised for them and no resident ancestor of theirs had a mask either, so they
+     * drew as dry land -- no water tint and no glint. The frame still drew. Appended last, so no
+     * existing constant's ordinal moves.
+     */
+    WATER_MASK_INCOMPLETE,
 }
 
 @ConsistentCopyVisibility
@@ -279,6 +287,23 @@ public data class Diagnostic internal constructor(
                 ) { "sticker-ground diagnostics name the ground field and nothing else" }
                 require(limit == 0L && actual!! > 0L) {
                     "sticker-ground diagnostics carry a positive count of stickers drawn without ground"
+                }
+            }
+
+            DiagnosticCode.WATER_MASK_INCOMPLETE -> {
+                // ADR 0098, on GROUND_PRESENTED_PROVISIONALLY's terms: a warning, decided by the draw
+                // that resolves each tile's mask, and a positive count against a limit of zero.
+                require(severity == DiagnosticSeverity.WARNING) {
+                    "water-mask diagnostics are warnings"
+                }
+                require(stage == PipelineStage.DRAW) {
+                    "a tile's water mask is resolved during the draw"
+                }
+                require(fieldName == null && resourceClass == null && resourceKey == null && statusCode == null) {
+                    "water-mask diagnostics name no single tile"
+                }
+                require(limit == 0L && actual!! > 0L) {
+                    "water-mask diagnostics carry a positive count of tiles drawn without a mask"
                 }
             }
 

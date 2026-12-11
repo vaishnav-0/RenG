@@ -8,6 +8,7 @@ import com.rohittp.reng.internal.image.DecodedImage
 import com.rohittp.reng.internal.lifecycle.PreparedFrameFact
 import com.rohittp.reng.internal.planning.DrawnThingReference
 import com.rohittp.reng.internal.preparation.PreparedFrameCpuBudget
+import com.rohittp.reng.internal.preparation.PreparedWaterMask
 import com.rohittp.reng.internal.preparation.RawTileBudget
 import com.rohittp.reng.internal.terrain.GroundSurface
 import com.rohittp.reng.internal.thread.PlatformLock
@@ -106,6 +107,11 @@ internal class RenGPreparedFrame(
     /** The mask for the optional mixed ground draw. */
     basemapBlend: BasemapBlend? = null,
     /**
+     * ADR 0098's water mask and treatment, or `null` when the frame reads no mask: its ground then
+     * draws through the programs it would have drawn without one.
+     */
+    waterMask: PreparedWaterMask? = null,
+    /**
      * This frame's terrain, or `null` when its style declared none, when RenG and the engine did not
      * name the same source, or when the acquisition failed — the last two being ADR 0041's two
      * degradations, which have already been reported by the time a frame exists and leave the ground
@@ -179,6 +185,7 @@ internal class RenGPreparedFrame(
     private var bloomSnapshot: Bloom? = bloom
     private var lightingSnapshot: Lighting? = lighting
     private var basemapBlendSnapshot: BasemapBlend? = basemapBlend
+    private var waterMaskSnapshot: PreparedWaterMask? = waterMask
     private var terrainSnapshot: PreparedTerrain? = terrain
     private var groundSurfaceSnapshot: GroundSurface? = groundSurface
     private var labelSnapshot: PreparedLabelFrame? = labels
@@ -219,6 +226,7 @@ internal class RenGPreparedFrame(
     internal val bloom: Bloom? get() = ownershipLock.withLock { bloomSnapshot }
     internal val lighting: Lighting? get() = ownershipLock.withLock { lightingSnapshot }
     internal val basemapBlend: BasemapBlend? get() = ownershipLock.withLock { basemapBlendSnapshot }
+    internal val waterMask: PreparedWaterMask? get() = ownershipLock.withLock { waterMaskSnapshot }
     internal val terrain: PreparedTerrain? get() = ownershipLock.withLock { terrainSnapshot }
     internal val groundSurface: GroundSurface? get() = ownershipLock.withLock { groundSurfaceSnapshot }
     internal val labels: PreparedLabelFrame? get() = ownershipLock.withLock { labelSnapshot }
@@ -271,6 +279,7 @@ internal class RenGPreparedFrame(
         bloomSnapshot = null
         lightingSnapshot = null
         basemapBlendSnapshot = null
+        waterMaskSnapshot = null
         terrainSnapshot = null
         groundSurfaceSnapshot = null
         labelSnapshot = null
