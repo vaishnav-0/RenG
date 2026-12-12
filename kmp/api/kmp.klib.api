@@ -836,6 +836,7 @@ final class com.rohittp.reng/Bloom { // com.rohittp.reng/Bloom|null[0]
 
 final class com.rohittp.reng/Camera { // com.rohittp.reng/Camera|null[0]
     constructor <init>(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double) // com.rohittp.reng/Camera.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
+    constructor <init>(kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double, kotlin/Double) // com.rohittp.reng/Camera.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double;kotlin.Double){}[0]
 
     final val bearing // com.rohittp.reng/Camera.bearing|{}bearing[0]
         final fun <get-bearing>(): kotlin/Double // com.rohittp.reng/Camera.bearing.<get-bearing>|<get-bearing>(){}[0]
@@ -845,6 +846,8 @@ final class com.rohittp.reng/Camera { // com.rohittp.reng/Camera|null[0]
         final fun <get-pitch>(): kotlin/Double // com.rohittp.reng/Camera.pitch.<get-pitch>|<get-pitch>(){}[0]
     final val unwrappedLongitude // com.rohittp.reng/Camera.unwrappedLongitude|{}unwrappedLongitude[0]
         final fun <get-unwrappedLongitude>(): kotlin/Double // com.rohittp.reng/Camera.unwrappedLongitude.<get-unwrappedLongitude>|<get-unwrappedLongitude>(){}[0]
+    final val verticalFieldOfViewDegrees // com.rohittp.reng/Camera.verticalFieldOfViewDegrees|{}verticalFieldOfViewDegrees[0]
+        final fun <get-verticalFieldOfViewDegrees>(): kotlin/Double // com.rohittp.reng/Camera.verticalFieldOfViewDegrees.<get-verticalFieldOfViewDegrees>|<get-verticalFieldOfViewDegrees>(){}[0]
     final val zoom // com.rohittp.reng/Camera.zoom|{}zoom[0]
         final fun <get-zoom>(): kotlin/Double // com.rohittp.reng/Camera.zoom.<get-zoom>|<get-zoom>(){}[0]
 
@@ -853,9 +856,17 @@ final class com.rohittp.reng/Camera { // com.rohittp.reng/Camera|null[0]
     final fun toString(): kotlin/String // com.rohittp.reng/Camera.toString|toString(){}[0]
 
     final object Companion { // com.rohittp.reng/Camera.Companion|null[0]
+        final const val DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES // com.rohittp.reng/Camera.Companion.DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES|{}DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES[0]
+            final fun <get-DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES>(): kotlin/Double // com.rohittp.reng/Camera.Companion.DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES.<get-DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES>|<get-DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES>(){}[0]
+        final const val MAXIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES // com.rohittp.reng/Camera.Companion.MAXIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES|{}MAXIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES[0]
+            final fun <get-MAXIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES>(): kotlin/Double // com.rohittp.reng/Camera.Companion.MAXIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES.<get-MAXIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES>|<get-MAXIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES>(){}[0]
+        final const val MINIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES // com.rohittp.reng/Camera.Companion.MINIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES|{}MINIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES[0]
+            final fun <get-MINIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES>(): kotlin/Double // com.rohittp.reng/Camera.Companion.MINIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES.<get-MINIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES>|<get-MINIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES>(){}[0]
+
         final val MAXIMUM_GROUND_FILLING_PITCH_DEGREES // com.rohittp.reng/Camera.Companion.MAXIMUM_GROUND_FILLING_PITCH_DEGREES|{}MAXIMUM_GROUND_FILLING_PITCH_DEGREES[0]
             final fun <get-MAXIMUM_GROUND_FILLING_PITCH_DEGREES>(): kotlin/Double // com.rohittp.reng/Camera.Companion.MAXIMUM_GROUND_FILLING_PITCH_DEGREES.<get-MAXIMUM_GROUND_FILLING_PITCH_DEGREES>|<get-MAXIMUM_GROUND_FILLING_PITCH_DEGREES>(){}[0]
 
+        final fun maximumGroundFillingPitchDegrees(kotlin/Double): kotlin/Double // com.rohittp.reng/Camera.Companion.maximumGroundFillingPitchDegrees|maximumGroundFillingPitchDegrees(kotlin.Double){}[0]
         final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/Camera> // com.rohittp.reng/Camera.Companion.serializer|serializer(){}[0]
     }
 }

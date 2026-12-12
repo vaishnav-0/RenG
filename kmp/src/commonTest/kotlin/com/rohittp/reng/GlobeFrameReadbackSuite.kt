@@ -18,12 +18,14 @@ import com.rohittp.reng.internal.gl.ShaderDialect
 import com.rohittp.reng.internal.planning.SpatialOutcome
 import com.rohittp.reng.internal.projection.GeographicPosition
 import com.rohittp.reng.internal.projection.GlobeRayResult
+import com.rohittp.reng.internal.projection.GroundRayResult
 import com.rohittp.reng.internal.projection.ResolvedFrameCamera
 import com.rohittp.reng.internal.projection.ResolvedGlobeCamera
 import com.rohittp.reng.internal.projection.ResolvedMercatorCamera
 import com.rohittp.reng.internal.projection.ScreenProjection
 import com.rohittp.reng.internal.projection.isWithinMercatorPlanningSupport
 import com.rohittp.reng.internal.projection.physicalPixelGlobeRay
+import com.rohittp.reng.internal.projection.physicalPixelGroundRay
 import com.rohittp.reng.internal.projection.projectVisibleGeographicPosition
 import com.rohittp.reng.internal.projection.resolveGlobeCamera
 import com.rohittp.reng.internal.projection.resolveMercatorCamera
@@ -172,6 +174,9 @@ internal fun runGlobeFrameReadbackSuite(
         failures.run("a polar cap smooths its edge toward one colour at the pole") {
             runGlobePolarCapReadbackCase(binding, probe)
         }
+        failures.run("a wider lens draws what its rays see, and the default lens is unchanged") {
+            assertAWiderLensDrawsWhatItsRaysSee(fixture)
+        }
     } finally {
         renderer.close()
         binding.deleteFramebuffers(1, intArrayOf(target))
@@ -212,7 +217,7 @@ private class CollectedGlobeFrameFailures {
     }
 }
 
-private const val GLOBE_FRAME_CASE_COUNT: Int = 7
+private const val GLOBE_FRAME_CASE_COUNT: Int = 8
 
 // ---- case 1: the limb ------------------------------------------------------------------------
 
@@ -298,6 +303,159 @@ private fun assertTheGroundStopsExactlyAtTheLimb(fixture: GlobeFrameFixture) {
         "the drawn ground must be the globe the camera subtends: $disagreements pixels disagree, " +
             "against a boundary budget of $MAXIMUM_LIMB_DISAGREEMENT (the disc's own 720-pixel " +
             "circumference, one pixel of fill-rule rounding each). Frame:\n" + frame.asciiMap(),
+    )
+}
+
+// ---- case 8: the lens (ADR 0111) -------------------------------------------------------------
+
+/**
+ * **ADR 0111's gate: a camera's vertical field of view is the lens the frame is drawn with**, and the
+ * default lens draws exactly what it always did.
+ *
+ * - **A 60 degree globe is the globe its own rays see.** The limb case's camera with a 60 degree lens,
+ *   against [GlobeFrameFixture.rayCastGlobeMask] for that camera, under the same boundary budget. The
+ *   wider lens stands closer (`height / (2 tan 30)` = 221.7 logical pixels against 309.0) at the same
+ *   zoom, so the whole planet subtends a smaller disc: a radius of about 104.4 pixels against 114.5, some
+ *   6,900 fewer pixels. The case asserts that difference is in the ray casts and in the frames, both
+ *   ways, so a lens that never reached the GPU (or reached only the CPU) fails here.
+ * - **Zoom keeps its meaning.** A flat Mercator frame looking straight down maps the ground parallel to
+ *   the image plane, so its scale is the same everywhere and does not depend on the lens: the 45 and 60
+ *   degree frames agree to within a line of edge pixels.
+ * - **A wider lens finds the horizon sooner.** A flat frame pitched 64 degrees: at 45 degrees its top
+ *   row looks 86.5 degrees from straight down and the ground fills it; at 60 degrees its top row looks
+ *   94 degrees down and the rows past 89.25 degrees (ADR 0064), about 20 of 256, stay clear, within three
+ *   rows of where the ray cast says. Those rows are the last half degree below the ray cut-off, which the
+ *   drawn ground stops short of at any lens: the default lens pitched 66 degrees leaves its top row clear
+ *   the same way. The lens moves the horizon; it does not change that. The clear rows are where [physicalPixelGroundRay] says.
+ * - **The default lens is byte-identical**: the five-argument camera and an explicit 45 degrees draw the
+ *   same bytes, before and after a 60 degree frame, so the lens leaves no state behind.
+ */
+private fun assertAWiderLensDrawsWhatItsRaysSee(fixture: GlobeFrameFixture) {
+    fun withLens(camera: Camera, fieldOfView: Double): Camera = Camera(
+        camera.latitude, camera.unwrappedLongitude, camera.zoom, camera.bearing, camera.pitch, fieldOfView,
+    )
+    fun render(camera: Camera, mode: ProjectionMode): GlobeFrame = fixture.render(
+        FramePlan(
+            frameIndex = fixture.nextFrameIndex(),
+            camera = camera,
+            projectionMode = mode,
+            drawBasemap = true,
+        ),
+    )
+    val pixelCount = GLOBE_FRAME_READBACK_PIXELS * GLOBE_FRAME_READBACK_PIXELS
+
+    // ---- the default lens, before anything else drew
+    val defaultBefore = render(globeFrameCamera(), ProjectionMode.GLOBE)
+    val explicitDefault = render(withLens(globeFrameCamera(), 45.0), ProjectionMode.GLOBE)
+    assertTrue(
+        defaultBefore.bytes.contentEquals(explicitDefault.bytes),
+        "an explicit 45 degree lens must draw the five-argument camera's bytes",
+    )
+
+    // ---- the globe at 60 degrees
+    val wide = withLens(globeFrameCamera(), 60.0)
+    val wideFrame = render(wide, ProjectionMode.GLOBE)
+    val expectedWide = fixture.rayCastGlobeMask(wide)
+    val expectedDefault = fixture.rayCastGlobeMask(globeFrameCamera())
+    var disagreements = 0
+    var painted = 0
+    for (row in 0 until GLOBE_FRAME_READBACK_PIXELS) {
+        for (column in 0 until GLOBE_FRAME_READBACK_PIXELS) {
+            val drawn = wideFrame.isPainted(column, row)
+            if (drawn) painted += 1
+            if (drawn != expectedWide[row * GLOBE_FRAME_READBACK_PIXELS + column]) disagreements += 1
+        }
+    }
+    val expectedWidePainted = expectedWide.count { it }
+    val expectedDefaultPainted = expectedDefault.count { it }
+    var defaultPainted = 0
+    for (row in 0 until GLOBE_FRAME_READBACK_PIXELS) {
+        for (column in 0 until GLOBE_FRAME_READBACK_PIXELS) {
+            if (defaultBefore.isPainted(column, row)) defaultPainted += 1
+        }
+    }
+    println(
+        "RenG lens readback: globe at 60 degrees drew $painted pixels against $expectedWidePainted ray-cast " +
+            "($disagreements disagree); at 45 degrees $defaultPainted against $expectedDefaultPainted",
+    )
+    assertTrue(
+        disagreements <= MAXIMUM_LIMB_DISAGREEMENT,
+        "a 60 degree globe must be the globe its rays see: $disagreements pixels disagree. Frame:\n" +
+            wideFrame.asciiMap(),
+    )
+    assertTrue(
+        expectedDefaultPainted - expectedWidePainted > 4 * MAXIMUM_LIMB_DISAGREEMENT,
+        "the fixture must make the lens move the limb by far more than the fill rule can: ray casts give " +
+            "$expectedDefaultPainted pixels at 45 degrees and $expectedWidePainted at 60",
+    )
+    assertTrue(
+        defaultPainted - painted > 4 * MAXIMUM_LIMB_DISAGREEMENT,
+        "the 60 degree frame must draw the smaller disc its closer camera subtends: $painted pixels " +
+            "against $defaultPainted at 45 degrees",
+    )
+
+    // ---- flat, straight down: the lens does not change the scale
+    val flat = Camera(latitude = 20.0, unwrappedLongitude = 30.0, zoom = 3.3, bearing = 17.0, pitch = 0.0)
+    val flatDefault = render(flat, ProjectionMode.MERCATOR)
+    val flatWide = render(withLens(flat, 60.0), ProjectionMode.MERCATOR)
+    var flatDiffering = 0
+    for (row in 0 until GLOBE_FRAME_READBACK_PIXELS) {
+        for (column in 0 until GLOBE_FRAME_READBACK_PIXELS) {
+            if (!flatDefault.colourAt(column, row).isCloseTo(flatWide.colourAt(column, row))) flatDiffering += 1
+        }
+    }
+    println("RenG lens readback: a top-down flat frame differs in $flatDiffering pixels between 45 and 60 degrees")
+    assertTrue(
+        flatDefault.count { !it.isCloseTo(ABSENT) } == pixelCount,
+        "the top-down flat frame must be all ground, or the comparison is over nothing",
+    )
+    assertTrue(
+        flatDiffering <= 2 * GLOBE_FRAME_READBACK_PIXELS,
+        "looking straight down, a lens must not change what a zoom shows: $flatDiffering pixels differ",
+    )
+
+    // ---- flat, pitched: the wider lens reaches the horizon
+    val pitched = Camera(latitude = 0.0, unwrappedLongitude = 30.0, zoom = 4.0, bearing = 0.0, pitch = 64.0)
+    val pitchedDefault = render(pitched, ProjectionMode.MERCATOR)
+    val pitchedWideCamera = withLens(pitched, 60.0)
+    val pitchedWide = render(pitchedWideCamera, ProjectionMode.MERCATOR)
+    val resolvedWide = fixture.mercatorCamera(pitchedWideCamera) as ResolvedMercatorCamera
+    var expectedClear = 0
+    var rowDisagreements = 0
+    for (row in 0 until GLOBE_FRAME_READBACK_PIXELS) {
+        val seesGround = physicalPixelGroundRay(
+            resolvedWide,
+            pixelX = 0,
+            pixelY = GLOBE_FRAME_READBACK_PIXELS - 1 - row,
+        ) is GroundRayResult.Hit
+        if (!seesGround) expectedClear += 1
+        val drawnRow = (0 until GLOBE_FRAME_READBACK_PIXELS).count { pitchedWide.isPainted(it, row) }
+        val drawn = drawnRow > GLOBE_FRAME_READBACK_PIXELS / 2
+        if (drawn != seesGround) {
+            rowDisagreements += 1
+            println("RenG lens readback: row $row drawn=$drawn ($drawnRow px) seesGround=$seesGround")
+        }
+    }
+    // Rows, as for the wider lens: a row is ground when most of it is painted.
+    val defaultClear = (0 until GLOBE_FRAME_READBACK_PIXELS).count { row ->
+        (0 until GLOBE_FRAME_READBACK_PIXELS).count { pitchedDefault.isPainted(it, row) } <= GLOBE_FRAME_READBACK_PIXELS / 2
+    }
+    println(
+        "RenG lens readback: pitched 64, the 60 degree lens leaves $expectedClear rows past the horizon " +
+            "($rowDisagreements rows disagree); the 45 degree frame has $defaultClear clear rows",
+    )
+    assertEquals(0, defaultClear, "at 45 degrees a 64 degree pitch must still fill the frame with ground")
+    assertTrue(expectedClear >= 10, "the 60 degree lens must put rows past the horizon: $expectedClear")
+    assertTrue(
+        rowDisagreements <= 3,
+        "the clear rows must be the rows whose rays miss the ground: $rowDisagreements disagree",
+    )
+
+    // ---- the default lens, after a wider one drew
+    val defaultAfter = render(globeFrameCamera(), ProjectionMode.GLOBE)
+    assertTrue(
+        defaultBefore.bytes.contentEquals(defaultAfter.bytes),
+        "a default-lens frame must draw the same bytes after a 60 degree frame has drawn",
     )
 }
 

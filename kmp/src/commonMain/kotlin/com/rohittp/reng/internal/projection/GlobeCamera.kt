@@ -28,15 +28,15 @@ import kotlin.math.sqrt
  *
  * The **lens** does not change: [cameraOrientation], [cameraDistanceLogicalPixels],
  * [cameraViewMatrix] and [cameraProjectionMatrix] are the same four expressions both modes call, so
- * the reverse-Z projection, the one-logical-pixel near plane, the 45 degree vertical field of view
- * and **logical pixels as the unit** survive verbatim. Section 3 of
+ * the reverse-Z projection, the one-logical-pixel near plane, the vertical field of view (45 degrees
+ * unless the camera asks for another lens, ADR 0111) and **logical pixels as the unit** survive verbatim. Section 3 of
  * `docs/superpowers/specs/2026-08-28-cycle-g-globe-design.md` settles the last of those by
  * arithmetic: the depth buffer resolves 0.025 logical pixels in RenG's unit and 2.4 x 10^6 metres in
  * ECEF metres at earth radius, so a globe's invitation to a metric frame is one that destroys the
  * depth buffer.
  *
- * What changes is **where a position is**, not how it is photographed. [Camera] keeps its five
- * fields and their meanings.
+ * What changes is **where a position is**, not how it is photographed. [Camera] keeps its fields
+ * and their meanings.
  *
  * ## The frame, and how it composes task 1's primitive
  *
@@ -104,6 +104,7 @@ internal data class ResolvedGlobeCamera(
     override val viewMatrix: DoubleMatrix4,
     override val projectionMatrix: DoubleMatrix4,
     val eyeGlobeFixed: DoubleVector3,
+    override val focalLengthScale: Double = FOCAL_LENGTH_SCALE,
 ) : ResolvedFrameCamera {
     /**
      * The plane through this camera's horizon circle, or `null` when the globe hides nothing from
@@ -256,7 +257,8 @@ internal fun resolveGlobeCamera(
     val radiusLogicalPixels = globeRadiusLogicalPixels(worldSizeLogicalPixels)
 
     val orientation = cameraOrientation(camera.bearing, camera.pitch)
-    val cameraDistance = cameraDistanceLogicalPixels(outputPixelSize)
+    val focalLengthScale = focalLengthScale(camera.verticalFieldOfViewDegrees)
+    val cameraDistance = cameraDistanceLogicalPixels(outputPixelSize, focalLengthScale)
     val eyeCameraRelative = orientation.cameraBack * cameraDistance
 
     return SpatialOutcome.Success(
@@ -283,7 +285,8 @@ internal fun resolveGlobeCamera(
                 ),
             ),
             viewMatrix = cameraViewMatrix(orientation, cameraDistance),
-            projectionMatrix = cameraProjectionMatrix(outputPixelSize),
+            projectionMatrix = cameraProjectionMatrix(outputPixelSize, focalLengthScale),
+            focalLengthScale = focalLengthScale,
             eyeGlobeFixed = anchorEast * eyeCameraRelative.x +
                 anchorNorth * eyeCameraRelative.y +
                 anchorUp * (eyeCameraRelative.z + radiusLogicalPixels),
@@ -368,7 +371,7 @@ internal fun physicalPixelGlobeRay(
     pixelX: Int,
     pixelY: Int,
 ): GlobeRayResult {
-    val ray = pixelRayCoordinates(camera.outputPixelSize, pixelX, pixelY)
+    val ray = pixelRayCoordinates(camera.outputPixelSize, pixelX, pixelY, camera.focalLengthScale)
     val direction = camera.right * ray.u + camera.cameraUp * ray.v - camera.cameraBack
     val distance = camera.cameraDistanceLogicalPixels
     val eye = camera.cameraBack * distance

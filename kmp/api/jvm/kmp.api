@@ -234,12 +234,17 @@ public final class com/rohittp/reng/Bloom$Companion {
 
 public final class com/rohittp/reng/Camera {
 	public static final field Companion Lcom/rohittp/reng/Camera$Companion;
+	public static final field DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES D
+	public static final field MAXIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES D
+	public static final field MINIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES D
 	public fun <init> (DDDDD)V
+	public fun <init> (DDDDDD)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBearing ()D
 	public final fun getLatitude ()D
 	public final fun getPitch ()D
 	public final fun getUnwrappedLongitude ()D
+	public final fun getVerticalFieldOfViewDegrees ()D
 	public final fun getZoom ()D
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -247,6 +252,7 @@ public final class com/rohittp/reng/Camera {
 
 public final class com/rohittp/reng/Camera$Companion {
 	public final fun getMAXIMUM_GROUND_FILLING_PITCH_DEGREES ()D
+	public final fun maximumGroundFillingPitchDegrees (D)D
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 

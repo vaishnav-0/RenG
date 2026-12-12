@@ -82,12 +82,43 @@ public class Camera(
     zoom: Double,
     bearing: Double,
     pitch: Double,
+    verticalFieldOfViewDegrees: Double,
 ) {
+    /**
+     * The five-argument camera every release before ADR 0111 constructed: the 45 degree lens.
+     *
+     * A secondary constructor rather than a default on the primary one, so the JVM and KLIB signature
+     * consumers already link against is still exported unchanged.
+     */
+    public constructor(
+        latitude: Double,
+        unwrappedLongitude: Double,
+        zoom: Double,
+        bearing: Double,
+        pitch: Double,
+    ) : this(latitude, unwrappedLongitude, zoom, bearing, pitch, DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES)
+
     public val latitude: Double
     public val unwrappedLongitude: Double
     public val zoom: Double
     public val bearing: Double
     public val pitch: Double
+
+    /**
+     * The lens's vertical field of view, in degrees (ADR 0111): [DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES]
+     * unless the consumer asks for another, within [MINIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES] and
+     * [MAXIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES].
+     *
+     * **[zoom] keeps its meaning at every lens.** The camera stands `height / (2 tan(fov / 2))` logical
+     * pixels from its anchor, so one logical pixel at the anchor is still one output pixel: the ground
+     * scale at the frame centre is the zoom's, and only the perspective away from the centre changes. A
+     * wider lens therefore stands closer, sees more horizon and curves a globe's limb more.
+     *
+     * At the default the camera resolves to exactly the matrices it always did -- the focal length is the
+     * closed form `1 + sqrt(2)`, not `1 / tan(22.5 degrees)` -- so every frame that does not ask for a lens
+     * draws byte-identically.
+     */
+    public val verticalFieldOfViewDegrees: Double
 
     init {
         val canonicalLatitude = canonicalDouble(latitude, "latitude")
@@ -110,6 +141,15 @@ public class Camera(
         this.zoom = canonicalZoom
         this.bearing = canonicalBearing
         this.pitch = canonicalPitch
+
+        val canonicalFieldOfView = canonicalDouble(verticalFieldOfViewDegrees, "verticalFieldOfViewDegrees")
+        require(
+            canonicalFieldOfView >= MINIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES &&
+                canonicalFieldOfView <= MAXIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES,
+        ) {
+            "verticalFieldOfViewDegrees must be within the supported range"
+        }
+        this.verticalFieldOfViewDegrees = canonicalFieldOfView
     }
 
     override fun equals(other: Any?): Boolean =
@@ -118,7 +158,8 @@ public class Camera(
             unwrappedLongitude == other.unwrappedLongitude &&
             zoom == other.zoom &&
             bearing == other.bearing &&
-            pitch == other.pitch
+            pitch == other.pitch &&
+            verticalFieldOfViewDegrees == other.verticalFieldOfViewDegrees
 
     override fun hashCode(): Int {
         var result = latitude.hashCode()
@@ -126,14 +167,45 @@ public class Camera(
         result = 31 * result + zoom.hashCode()
         result = 31 * result + bearing.hashCode()
         result = 31 * result + pitch.hashCode()
+        // A default lens hashes as a camera did before it had one.
+        if (verticalFieldOfViewDegrees != DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES) {
+            result = 31 * result + verticalFieldOfViewDegrees.hashCode()
+        }
         return result
     }
 
     override fun toString(): String =
         "Camera(latitude=$latitude, unwrappedLongitude=$unwrappedLongitude, zoom=$zoom, " +
-            "bearing=$bearing, pitch=$pitch)"
+            "bearing=$bearing, pitch=$pitch" +
+            (
+                if (verticalFieldOfViewDegrees == DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES) {
+                    ")"
+                } else {
+                    ", verticalFieldOfViewDegrees=$verticalFieldOfViewDegrees)"
+                }
+                )
 
     public companion object {
+        /** The lens every camera had before ADR 0111, and still has unless it asks for another. */
+        public const val DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES: Double = 45.0
+
+        /** The narrowest lens a camera may ask for (ADR 0111). */
+        public const val MINIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES: Double = 10.0
+
+        /** The widest lens a camera may ask for (ADR 0111). */
+        public const val MAXIMUM_VERTICAL_FIELD_OF_VIEW_DEGREES: Double = 120.0
+
+        /**
+         * [MAXIMUM_GROUND_FILLING_PITCH_DEGREES] for a lens of [verticalFieldOfViewDegrees]: the ground-ray
+         * bound less that lens's half angle. At the default lens it is that constant exactly.
+         */
+        public fun maximumGroundFillingPitchDegrees(verticalFieldOfViewDegrees: Double): Double =
+            if (verticalFieldOfViewDegrees == DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES) {
+                MAXIMUM_GROUND_FILLING_PITCH_DEGREES
+            } else {
+                MAXIMUM_GROUND_ANGLE_DEGREES - verticalFieldOfViewDegrees / 2.0
+            }
+
         /**
          * The largest [pitch] at which the ground still reaches every row of the output frame -- a
          * quality ceiling, not a domain limit (ADR 0067).

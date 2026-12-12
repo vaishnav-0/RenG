@@ -11,8 +11,8 @@ import com.rohittp.reng.internal.math.DoubleVector3
  * [ResolvedGlobeCamera]'s own KDoc records why this set exists: "the **lens** does not change".
  * `cameraOrientation`, `cameraDistanceLogicalPixels`, `cameraViewMatrix` and
  * `cameraProjectionMatrix` are literally the same four calls in [resolveMercatorCamera] and
- * [resolveGlobeCamera], so the reverse-Z projection, the one-logical-pixel near plane, the 45 degree
- * vertical field of view and logical pixels as the unit are shared rather than duplicated. What
+ * [resolveGlobeCamera], so the reverse-Z projection, the one-logical-pixel near plane, the vertical
+ * field of view and logical pixels as the unit are shared rather than duplicated. What
  * differs between the modes is **where a position is** — and that is deliberately *not* on this
  * interface, because every function that needs it has to choose a mode consciously.
  *
@@ -42,6 +42,12 @@ internal sealed interface ResolvedFrameCamera {
     val cameraBack: DoubleVector3
     val viewMatrix: DoubleMatrix4
     val projectionMatrix: DoubleMatrix4
+
+    /**
+     * The lens: `1 / tan(fov / 2)` for the camera's vertical field of view (ADR 0111), `1 + sqrt(2)` at the
+     * default 45 degrees. [projectionMatrix], the camera distance and every inverse ray divide by it.
+     */
+    val focalLengthScale: Double
 
     /**
      * `projectionMatrix * viewMatrix`, computed once when the camera is resolved rather than again for
