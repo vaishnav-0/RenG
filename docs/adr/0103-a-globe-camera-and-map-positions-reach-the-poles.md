@@ -37,7 +37,8 @@ follow camera over a polar flight stopped at 85.05° while the route drawn under
 - **A map position past the limit** is validated by `validateGlobePolarMapPosition` -- latitude in `[-90, 90]`,
   the same world-copy bound and altitude finiteness, under the `mapPosition.*` fields -- and placed by
   `projectGlobe`'s polar branch with the polar basis for its rotation. A `GROUND_RELATIVE` one reads the ground
-  at the limit, the row the globe's polar cap carries its DEM from (ADR 0094), as a polar `Line3D` point does.
+  at the limit, the row the globe's polar cap carries its DEM from (ADR 0094), as a polar `Line3D` point does,
+  times the taper ADR 0104 brings the cap to sea level at the pole with.
   The globe's `projectGeographicPosition` projects one too. Geometry corners keep Mercator's limit in both
   modes: a Geometry is a Mercator rectangle.
 

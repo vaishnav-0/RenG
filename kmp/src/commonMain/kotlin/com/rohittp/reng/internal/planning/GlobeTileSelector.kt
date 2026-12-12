@@ -45,7 +45,8 @@ import com.rohittp.reng.internal.projection.GlobeGroundFootprint
  * sees exactly what one at longitude 40 sees, and tile `canonicalX` and tile `canonicalX + 2^lod`
  * are not two places but one. Every instance here is therefore canonical:
  * [BasemapTileInstance.instanceCopy] is `0` and [BasemapTileInstance.unwrappedX] equals
- * [BasemapTileInstance.canonicalX], the two lists have equal length, and
+ * [BasemapTileInstance.canonicalX], the two lists have equal length -- save ADR 0104's LOD-zero world
+ * tile, added to the resources alone when a polar cap is in view and the frame does not draw it -- and
  * `docs/research/2026-08-28-g-globe-rentile-tiles.md` §3.1's "on a globe the two converge" is what
  * that sentence means in code. Emitting a second copy would draw one patch of sphere twice.
  *
@@ -149,13 +150,22 @@ internal fun selectGlobeTiles(
             canonicalX = candidate.tileX.toInt(),
         )
     }
-    val canonicalResources = instances.map { instance ->
+    val drawn = instances.map { instance ->
         CanonicalBasemapTile(
             lod = instance.lod,
             tileY = instance.tileY,
             canonicalX = instance.canonicalX,
         )
     }
+    // ADR 0104: a cap in view smooths its edge from the LOD-zero tile's edge rows, so the selection asks
+    // for that tile as well -- first, as the Mercator selector orders it -- unless it is drawn already.
+    val capInView = ordered.any { candidate ->
+        val minimumX = candidate.tileX.toDouble() / tileCount
+        val maximumX = (candidate.tileX + 1L).toDouble() / tileCount
+        (candidate.tileY == 0L && footprint.admitsPolarCap(minimumX, maximumX, north = true)) ||
+            (candidate.tileY == tileCount - 1L && footprint.admitsPolarCap(minimumX, maximumX, north = false))
+    }
+    val canonicalResources = if (capInView && WORLD_BASEMAP_TILE !in drawn) listOf(WORLD_BASEMAP_TILE) + drawn else drawn
     return TileSelectionOutcome.Success(instances, canonicalResources)
 }
 

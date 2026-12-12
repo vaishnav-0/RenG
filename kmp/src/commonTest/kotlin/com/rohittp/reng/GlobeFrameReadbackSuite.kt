@@ -169,6 +169,9 @@ internal fun runGlobeFrameReadbackSuite(
         failures.run("a camera at a pole draws the pole where it is") {
             assertACameraAtAPoleDrawsThePoleWhereItIs(fixture)
         }
+        failures.run("a polar cap smooths its edge toward one colour at the pole") {
+            runGlobePolarCapReadbackCase(binding, probe)
+        }
     } finally {
         renderer.close()
         binding.deleteFramebuffers(1, intArrayOf(target))
@@ -209,7 +212,7 @@ private class CollectedGlobeFrameFailures {
     }
 }
 
-private const val GLOBE_FRAME_CASE_COUNT: Int = 6
+private const val GLOBE_FRAME_CASE_COUNT: Int = 7
 
 // ---- case 1: the limb ------------------------------------------------------------------------
 
@@ -672,15 +675,15 @@ private fun assertDrawBasemapFalseLeavesAGlobeFrameUntouched(fixture: GlobeFrame
  * 181-pixel corners: at 90 N the frame shows **nothing but cap**, so no tile cell is in view and the
  * cap is drawn only because its row's tiles are selected for it (ADR 0103's selector change; with the
  * cell test alone this case fails with backdrop). The LOD stays 1 -- `ceil(1.4 - 0.5)`, and 1.4 is
- * inside the hysteresis band of a renderer last at LOD 1, which a priming frame makes sure of -- so the
- * cap carries the LOD-1 top row's colours (north-west red, north-east yellow; the bottom row's blue and
- * teal for the south), and **the meridian seam 0/180 runs through the pole and splits the cap into two
- * known colours**: that seam is the feature this case looks for.
+ * inside the hysteresis band of a renderer last at LOD 1, which a priming frame makes sure of.
  *
  * - **The pole.** A ring of 72 samples 30 pixels round the pole's predicted pixel must every one be
- *   ground (no backdrop: the cap's tiles were selected though no tile cell is in view) and carry the
- *   colour its own longitude names, read off an independent ray cast ([physicalPixelGlobeRay]); both
- *   colours must occur, so a ring wholly inside one half cannot pass for the seam.
+ *   ground (no backdrop: the cap's tiles were selected though no tile cell is in view) and, 86% of the
+ *   way from the cap's edge to the pole, carry the cap's pole colour: since ADR 0104 that is the mean of
+ *   the LOD-zero tile's edge rows, which this fixture serves as [FILLER_TILE]. Before ADR 0104 the ring
+ *   carried the LOD-1 row's quadrant colours split by the 0/180 meridian -- the edge texels stretched to
+ *   the pole, which is the defect ADR 0104 removes; `runGlobePolarCapReadbackCase` measures the cap's
+ *   whole profile.
  * - **A sticker at 89 degrees**, 90 degrees east of the camera's meridian, must draw at the pixel the
  *   CPU projection gives, and at 90 N that pixel must be where a hand derivation puts it: `R cos 89`
  *   from the centre, rotated by the bearing.
@@ -724,31 +727,19 @@ private fun assertACameraAtAPoleDrawsThePoleWhereItIs(fixture: GlobeFrameFixture
                 "$label: the camera's own target is the frame's centre, but the pole projects to $pole",
             )
         }
-        val seen = HashSet<String>()
         for (step in 0 until 72) {
             val angle = step * 5.0 * PI / 180.0
             val column = (pole.first + 30.0 * cos(angle)).roundToInt()
             val row = (pole.second + 30.0 * sin(angle)).roundToInt()
             val hit = physicalPixelGlobeRay(resolved, column, GLOBE_FRAME_READBACK_PIXELS - 1 - row)
             assertTrue(hit is GlobeRayResult.Hit, "$label: the ray at ($column, $row) must meet the globe")
-            val sampleLongitude = ((hit as GlobeRayResult.Hit).point.x.let { it - floor(it) }) * 360.0 - 180.0
-            // Skip the samples straddling a seam, where the rasteriser owns which side a pixel is on.
-            if (abs(sampleLongitude) < 8.0 || 180.0 - abs(sampleLongitude) < 8.0) continue
-            val expected = when {
-                north && sampleLongitude < 0.0 -> NORTH_WEST_TILE
-                north -> NORTH_EAST_TILE
-                sampleLongitude < 0.0 -> SOUTH_WEST_TILE
-                else -> SOUTH_EAST_TILE
-            }
             val observed = frame.colourAt(column, row)
             assertTrue(
-                observed.isCloseTo(expected),
-                "$label: at ($column, $row), longitude ${sampleLongitude.roundToInt()}, the cap must carry " +
-                    "${expected.describe()} but carries ${observed.describe()}. Frame:\n" + frame.asciiMap(),
+                observed.isCloseTo(FILLER_TILE),
+                "$label: at ($column, $row) the cap must carry its pole colour ${FILLER_TILE.describe()} " +
+                    "but carries ${observed.describe()}. Frame:\n" + frame.asciiMap(),
             )
-            seen += expected.describe()
         }
-        assertEquals(2, seen.size, "$label: the ring must cross the seam, or it says nothing about it")
 
         // The sticker beside the pole.
         val predicted = fixture.windowPixel(resolved, stickerPosition)

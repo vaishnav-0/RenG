@@ -100,6 +100,12 @@ internal class RenGPreparedFrame(
      * be it -- the centre band always carries offset zero.
      */
     internal val groundSelectedLod: Int? = null,
+    /**
+     * Whether this globe frame's selection carries the LOD-zero world tile, the source ADR 0104's polar
+     * caps smooth their edge from -- which it does when a cap is in view. Always `false` under Mercator,
+     * whose caps say so on their own instances (ADR 0094).
+     */
+    internal val globePolarCapSource: Boolean = false,
     /** What this frame paints behind everything else, or `null` for none (ADR 0068). */
     backdrop: PreparedBackdrop? = null,
     /** The frame's screen-space bloom parameters, or `null` when the pass is absent. */

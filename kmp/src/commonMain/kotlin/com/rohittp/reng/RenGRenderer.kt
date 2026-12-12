@@ -110,9 +110,11 @@ import com.rohittp.reng.internal.gl.deleteOffscreenSurface
 import com.rohittp.reng.internal.gl.deleteStickerPipeline
 import com.rohittp.reng.internal.gl.demDecodeCoefficients
 import com.rohittp.reng.internal.gl.drawFrame
+import com.rohittp.reng.internal.gl.ensureGlobeGroundCapTwin
 import com.rohittp.reng.internal.gl.ensureGlobeGroundMixedPrograms
 import com.rohittp.reng.internal.gl.ensureGroundMixedPrograms
 import com.rohittp.reng.internal.gl.ensureGlobeGroundTwin
+import com.rohittp.reng.internal.gl.isPolarRowTile
 import com.rohittp.reng.internal.gl.ensureGroundTwin
 import com.rohittp.reng.internal.gl.GroundTreatment
 import com.rohittp.reng.internal.gl.GroundTileWindow
@@ -1458,6 +1460,8 @@ internal class RenGRenderer(
                 groundInstances = groundInstances,
                 blendGroundInstances = blendGroundInstances,
                 groundSelectedLod = planned.spatialPlan.lodObservation.selectedLod,
+                globePolarCapSource = plan.projectionMode == ProjectionMode.GLOBE &&
+                    WORLD_BASEMAP_TILE in groundCanonicalTiles,
                 backdrop = preparedBackdrop,
                 bloom = plan.bloom,
                 lighting = plan.lighting,
@@ -3578,6 +3582,30 @@ internal class RenGRenderer(
             if (mixedProgramFailure != null) return mixedProgramFailure
         }
 
+        // ADR 0104: a globe frame with a top- or bottom-row tile draws the wedges closing the poles
+        // through the cap twin, compiled on the first such frame -- with its mixed programs when the
+        // frame is blended. A frame whose caps are out of view still draws them, and they draw nothing.
+        if (resolvedCamera is ResolvedGlobeCamera && sceneGroundTiles.any { tile -> tile.isPolarRowTile() }) {
+            val plainGlobe = requireNotNull(globeGround)
+            ensureGlobeGroundCapTwin(
+                binding = binding,
+                dialect = profile.dialect,
+                cache = programs,
+                pipeline = plainGlobe,
+                treatment = groundTreatment,
+                deriver = geometryKeyDeriver,
+            )?.let { return it }
+            if (sceneGroundTiles.any { tile -> tile.blendTexture != null }) {
+                ensureGlobeGroundMixedPrograms(
+                    binding = binding,
+                    dialect = profile.dialect,
+                    cache = programs,
+                    pipeline = plainGlobe.capsForTreatment(groundTreatment),
+                    deriver = geometryKeyDeriver,
+                )?.let { return it }
+            }
+        }
+
         val content = SceneContent(
             camera = resolvedCamera,
             scene = scene,
@@ -4025,7 +4053,10 @@ internal class RenGRenderer(
         val texturesByKey = HashMap<ResourceKey, Int>(renderedByKey.size)
         val elevationByTile = resolveDemTextures(frame.terrain, groundLeases, binding)
         val tiles = ArrayList<SceneGroundTile>(groundInstances.size)
-        val hasCaps = groundInstances.any { groundInstance -> groundInstance.instance.cap != null }
+        // ADR 0094's Mercator caps, or ADR 0104's globe caps when the selection asked for the world
+        // tile as their smoothing source because one of them is in view.
+        val hasCaps = groundInstances.any { groundInstance -> groundInstance.instance.cap != null } ||
+            frame.globePolarCapSource
         fun resolveWorldTexture(styleDigest: String?): GroundWorldTexture? {
             if (!hasCaps || styleDigest == null) return null
             val key = groundTileProvisioner.renderedTextureKey(

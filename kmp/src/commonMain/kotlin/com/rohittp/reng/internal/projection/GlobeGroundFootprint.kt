@@ -156,6 +156,14 @@ internal class GlobeGroundFootprint internal constructor(
         (minimumY == 0.0 && admits(polarCapCell(minimumX, maximumX, north = true))) ||
         (maximumY == 1.0 && admits(polarCapCell(minimumX, maximumX, north = false)))
 
+    /**
+     * Whether the polar cap hung from the top-row ([north]) or bottom-row cell spanning
+     * `[minimumX, maximumX]` shows visible ground, decided exactly: the cap alone, without its cell. ADR
+     * 0104 asks it to decide whether a frame needs the LOD-zero tile its caps smooth their edge from.
+     */
+    fun admitsPolarCap(minimumX: Double, maximumX: Double, north: Boolean): Boolean =
+        admits(polarCapCell(minimumX, maximumX, north))
+
     private fun admits(cell: MercatorCell): Boolean {
         if (!mayAdmit(cell)) return false
         if (cell.representativeDirections().any(::containsUnitDirection)) return true

@@ -125,7 +125,7 @@ on its altitude, under the same line fields. `lineMesh` gives such a point its g
 latitude directly (`(cos φ cos λ, cos φ sin λ, sin φ)`, its longitude read as the Mercator path reads it), where
 the isometric latitude the Mercator path starts from is unbounded; at the pole the direction is the same
 whatever longitude names it. A `GROUND_RELATIVE` polar point reads the ground at Mercator's limit, the row a
-globe's polar cap carries its DEM from (ADR 0094). The globe subdivision is unchanged: a segment through the
+globe's polar cap carries its DEM from (ADR 0094), tapered toward sea level at the pole as the cap is (ADR 0104). The globe subdivision is unchanged: a segment through the
 pole is a great-circle slerp like any other.
 
 **A refused point is a `RenGException`.** The four `line.*` diagnostic fields were appended to

@@ -147,13 +147,17 @@ internal fun lineMesh(
         var altitude = point.z
         if (line.altitudeMode == AltitudeMode.GROUND_RELATIVE && ground != null) {
             // A polar point reads the ground at Mercator's limit, which is the row a globe's polar cap
-            // carries its DEM from (ADR 0094); everything else reads where it is, as before.
+            // carries its DEM from (ADR 0094), tapered toward sea level as the cap's vertex stage tapers it
+            // (ADR 0104); everything else reads where it is, as before.
             val groundLatitude = if (polar[index]) {
                 point.x.coerceIn(-MERCATOR_MAXIMUM_LATITUDE_DEGREES, MERCATOR_MAXIMUM_LATITUDE_DEGREES)
             } else {
                 point.x
             }
-            ground.elevationMetres(groundLatitude, point.y)?.let { altitude += it + GROUND_DRAPE_LIFT_METRES }
+            val taper = if (polar[index]) globePolarCapElevationTaper(point.x) else 1.0
+            ground.elevationMetres(groundLatitude, point.y)?.let {
+                altitude += it * taper + GROUND_DRAPE_LIFT_METRES
+            }
         }
         val position = GeographicPosition(point.x, point.y, altitude)
         altitudes[index] = altitude

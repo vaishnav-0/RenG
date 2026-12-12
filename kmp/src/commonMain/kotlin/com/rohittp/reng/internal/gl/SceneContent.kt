@@ -187,6 +187,10 @@ internal class SceneGroundTile(
     val waterWindow: GroundTileWindow = GroundTileWindow.WHOLE,
 )
 
+/** Whether this tile is in its world's top or bottom row, from which a globe hangs a polar cap (ADR 0104). */
+internal fun SceneGroundTile.isPolarRowTile(): Boolean =
+    instance.tileY.toLong() == 0L || instance.tileY.toLong() == (1L shl instance.lod) - 1L
+
 /** One ground tile's DEM: the uploaded padded texture, and which part of it this tile reads. */
 internal class SceneTileDem(val demTexture: Int, val window: DemTileWindow)
 
@@ -1252,60 +1256,67 @@ internal class SceneContent(
                 )
             }
 
-        fun globeTiles(source: List<SceneGroundTile>): List<ResolvedGlobeGroundTile> = source.flatMap { tile ->
-            val edges = globeGroundTileEdges(
-                lod = tile.instance.lod,
-                tileY = tile.instance.tileY.toLong(),
-                unwrappedX = tile.instance.unwrappedX,
-            )
-            val tileDem = tile.elevation?.let { groundTileDemOf(it, tile.instance.lod) }
-            buildList {
-                add(
-                    ResolvedGlobeGroundTile(
-                        edges = edges,
+        // ADR 0104: a globe ground draws its tiles, then the wedges that close the poles through the cap
+        // twin. Caps and tiles never overlap -- they share only the 85.0511-degree edge -- so drawing the
+        // caps second changes no pixel a tile owns.
+        class GlobeGround(val tiles: List<ResolvedGlobeGroundTile>, val caps: List<ResolvedGlobeGroundTile>)
+        fun globeGround(source: List<SceneGroundTile>): GlobeGround {
+            val tiles = ArrayList<ResolvedGlobeGroundTile>(source.size)
+            val caps = ArrayList<ResolvedGlobeGroundTile>()
+            for (tile in source) {
+                val edges = globeGroundTileEdges(
+                    lod = tile.instance.lod,
+                    tileY = tile.instance.tileY.toLong(),
+                    unwrappedX = tile.instance.unwrappedX,
+                )
+                val tileDem = tile.elevation?.let { groundTileDemOf(it, tile.instance.lod) }
+                tiles += ResolvedGlobeGroundTile(
+                    edges = edges,
+                    texture = tile.texture,
+                    colourWindow = tile.colourWindow,
+                    blendTexture = tile.blendTexture,
+                    blendColourWindow = tile.blendColourWindow,
+                    elevation = tileDem,
+                    waterMask = tile.waterMask,
+                    waterWindow = tile.waterWindow,
+                )
+                // A top- or bottom-row tile also paints the cap above or below it, because web Mercator
+                // ends at 85.0511 degrees and a sphere shows the hole that leaves. At lod 0 one tile is
+                // both rows and draws both caps, which is why these are two independent conditions.
+                for (north in listOf(true, false)) {
+                    val row = if (north) 0L else (1L shl tile.instance.lod) - 1L
+                    if (tile.instance.tileY.toLong() != row) continue
+                    val strips = tile.worldStrips?.let { primary ->
+                        GlobePolarCapStrips(
+                            strip = if (north) primary.northTexture else primary.southTexture,
+                            stripSidePixels = primary.sidePx.toFloat(),
+                            blendStrip = tile.blendWorldStrips?.let { if (north) it.northTexture else it.southTexture },
+                            blendStripSidePixels = (tile.blendWorldStrips?.sidePx ?: primary.sidePx).toFloat(),
+                            sharpFadeRadians = globePolarCapSharpFadeRadians(
+                                lod = tile.instance.lod,
+                                textureSidePixels = primary.sidePx,
+                                windowScale = tile.colourWindow.scale,
+                            ),
+                        )
+                    }
+                    caps += ResolvedGlobeGroundTile(
+                        edges = globeGroundPolarCapEdges(edges, north = north),
                         texture = tile.texture,
+                        // The cap carries the same window as the tile it hangs from: its collapsed v
+                        // lands on the window's own edge, which is the tile's last row inside the
+                        // ancestor rather than the ancestor's.
                         colourWindow = tile.colourWindow,
                         blendTexture = tile.blendTexture,
                         blendColourWindow = tile.blendColourWindow,
-                        elevation = tileDem,
+                        uvV = if (north) NORTH_POLAR_CAP_UV_V else SOUTH_POLAR_CAP_UV_V,
+                        elevation = tileDem?.let { polarCapDem(it, north = north) },
                         waterMask = tile.waterMask,
                         waterWindow = tile.waterWindow,
-                    ),
-                )
-                if (tile.instance.tileY.toLong() == 0L) {
-                    add(
-                        ResolvedGlobeGroundTile(
-                            edges = globeGroundPolarCapEdges(edges, north = true),
-                            texture = tile.texture,
-                            // The cap carries the same window as the tile it hangs from: its
-                            // collapsed v lands on the window's own edge, which is the tile's
-                            // last row inside the ancestor rather than the ancestor's.
-                            colourWindow = tile.colourWindow,
-                            blendTexture = tile.blendTexture,
-                            blendColourWindow = tile.blendColourWindow,
-                            uvV = NORTH_POLAR_CAP_UV_V,
-                            elevation = tileDem?.let { polarCapDem(it, north = true) },
-                            waterMask = tile.waterMask,
-                            waterWindow = tile.waterWindow,
-                        ),
-                    )
-                }
-                if (tile.instance.tileY.toLong() == (1L shl tile.instance.lod) - 1L) {
-                    add(
-                        ResolvedGlobeGroundTile(
-                            edges = globeGroundPolarCapEdges(edges, north = false),
-                            texture = tile.texture,
-                            colourWindow = tile.colourWindow,
-                            blendTexture = tile.blendTexture,
-                            blendColourWindow = tile.blendColourWindow,
-                            uvV = SOUTH_POLAR_CAP_UV_V,
-                            elevation = tileDem?.let { polarCapDem(it, north = false) },
-                            waterMask = tile.waterMask,
-                            waterWindow = tile.waterWindow,
-                        ),
+                        polarCapStrips = strips,
                     )
                 }
             }
+            return GlobeGround(tiles, caps)
         }
         when (camera) {
             is ResolvedMercatorCamera -> {
@@ -1358,14 +1369,15 @@ internal class SceneContent(
                             ).toFloat(),
                     )
                 }
+                val treatment = GroundTreatment.of(lit = groundLighting != null, water = water != null)
+                val ground = globeGround(scene.groundTiles)
+                // The pass's one depth answer for both calls, on [drawGlobeGround]'s own rule: a cap
+                // carries its tile's DEM, so it is displaced exactly when its tile is.
+                val writeDepth = elevation != null && ground.tiles.any { it.elevation != null }
                 drawGlobeGround(
                     binding = binding,
                     pipeline = globePipeline,
-                    // A top- or bottom-row tile also paints the cap above or below it, because web
-                    // Mercator ends at 85.0511 degrees and a sphere shows the hole that leaves. At lod 0
-                    // one tile is both rows and draws both caps, which is why these are two independent
-                    // conditions rather than a `when`.
-                    tiles = globeTiles(scene.groundTiles),
+                    tiles = ground.tiles,
                     unitSphereToClip = unitSphereToClip,
                     // The frame's one granularity: the globe's curvature claim and terrain's, reconciled
                     // by `max` and capped by the grid's own 16-bit-index ceiling. Two meshes sharing an
@@ -1376,7 +1388,22 @@ internal class SceneContent(
                     blend = blendFrame,
                     lighting = groundLighting,
                     water = water,
+                    writeDepth = writeDepth,
                 )
+                if (ground.caps.isNotEmpty()) {
+                    drawGlobeGround(
+                        binding = binding,
+                        pipeline = unlitGlobePipeline.capsForTreatment(treatment),
+                        tiles = ground.caps,
+                        unitSphereToClip = unitSphereToClip,
+                        cellsPerTileSide = frameGroundCells,
+                        elevation = elevation,
+                        blend = blendFrame,
+                        lighting = groundLighting,
+                        water = water,
+                        writeDepth = writeDepth,
+                    )
+                }
             }
         }
     }
@@ -1475,15 +1502,16 @@ internal class SceneContent(
         if (placement.altitudeMode != AltitudeMode.GROUND_RELATIVE) return placement
         val surface = groundSurface ?: return placement
         // A globe map position past Mercator's limit (ADR 0103) reads the ground at the limit, the row a
-        // globe's polar cap carries its DEM from (ADR 0094), as a polar `Line3D` point does; within the
-        // limit the coercion is the identity, and a Mercator frame never carries such a position.
+        // globe's polar cap carries its DEM from (ADR 0094), tapered toward sea level as the cap's vertex
+        // stage tapers it (ADR 0104), as a polar `Line3D` point does; within the limit the coercion is the
+        // identity and the taper is 1, and a Mercator frame never carries such a position.
         val groundLatitude =
             placement.position.x.coerceIn(-MERCATOR_MAXIMUM_LATITUDE_DEGREES, MERCATOR_MAXIMUM_LATITUDE_DEGREES)
         val metres = surface.elevationMetresBeneath(
             latitude = groundLatitude,
             unwrappedLongitude = placement.position.y,
             cellsPerTileSide = frameGroundCells,
-        ) ?: return placement
+        )?.let { it * globePolarCapElevationTaper(placement.position.x) } ?: return placement
         // Rebuilt rather than copied: `Placement` is a hand-written class with an `init` contract and
         // no `copy`, and every field is carried across so that a field added later fails to compile
         // here instead of being silently dropped from every ground-relative placement.

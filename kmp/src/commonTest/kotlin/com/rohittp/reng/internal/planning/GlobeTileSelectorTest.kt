@@ -14,6 +14,7 @@ import com.rohittp.reng.internal.projection.physicalPixelGlobeRay
 import com.rohittp.reng.internal.projection.resolveGlobeCamera
 import com.rohittp.reng.internal.projection.resolveMercatorCamera
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.log2
@@ -314,6 +315,29 @@ class GlobeTileSelectorTest {
                 },
                 "the cells alone show no ground at latitude $latitude, so the cap is what selects them",
             )
+        }
+    }
+
+    /**
+     * ADR 0104: a polar cap in view smooths its edge from the LOD-zero tile, so the selection asks for
+     * that tile -- first, and as a resource only, never as an instance -- and a frame whose caps are out
+     * of view asks for exactly the tiles it draws, as before.
+     */
+    @Test
+    fun theWorldTileIsAskedForExactlyWhenACapIsInView() {
+        val zoom = 6.0
+        val lod = observeMercatorLod(zoom, previousSelectedLod = null).selectedLod
+        for (latitude in listOf(90.0, -90.0, 0.0, 60.0)) {
+            val camera = (resolveGlobeCamera(Camera(latitude, 20.0, zoom, 0.0, 0.0), HARNESS_SIZE) as SpatialOutcome.Success)
+                .value
+            val selection = selectGlobeTiles(globeGroundFootprint(camera), lod, 4096) as TileSelectionOutcome.Success
+            val drawn = selection.instances.map { CanonicalBasemapTile(it.lod, it.tileY, it.canonicalX) }
+            if (abs(latitude) == 90.0) {
+                assertEquals(listOf(WORLD_BASEMAP_TILE) + drawn, selection.canonicalResources, "latitude $latitude")
+                assertTrue(selection.instances.none { it.lod == 0 }, "the world tile is not drawn at latitude $latitude")
+            } else {
+                assertEquals(drawn, selection.canonicalResources, "latitude $latitude")
+            }
         }
     }
 
