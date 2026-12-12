@@ -40,6 +40,20 @@ class WaterTest {
         assertFailsWith<IllegalArgumentException> { WaterTreatment(1.5f, 0f, 0f) }
         assertFailsWith<IllegalArgumentException> { WaterTreatment(0f, 0f, 0f, strength = -0.1f) }
         assertFailsWith<IllegalArgumentException> { WaterTreatment(0f, 0f, Float.NaN) }
+        assertFailsWith<IllegalArgumentException> { WaterTreatment(0f, 0f, 0f, detail = 1.5f) }
+        assertFailsWith<IllegalArgumentException> { WaterTreatment(0f, 0f, 0f, detail = -0.5f) }
+        assertFailsWith<IllegalArgumentException> { WaterShallows(0.5f, 0.5f, 0.5f, depthMetres = 0f) }
+        assertFailsWith<IllegalArgumentException> { WaterShallows(1.5f, 0.5f, 0.5f, depthMetres = 100f) }
+        assertEquals(WaterTreatment.DEFAULT_DETAIL, WaterTreatment(0.1f, 0.2f, 0.3f).detail)
+        assertNull(WaterTreatment(0.1f, 0.2f, 0.3f).shallows)
+        val shallows = WaterShallows(0.4f, 0.8f, 0.95f, depthMetres = 1500f)
+        assertEquals(shallows, WaterShallows(0.4f, 0.8f, 0.95f, depthMetres = 1500f))
+        assertEquals(
+            WaterTreatment(0.1f, 0.2f, 0.3f, detail = 0.25f, shallows = shallows),
+            WaterTreatment(0.1f, 0.2f, 0.3f, detail = 0.25f, shallows = shallows),
+        )
+        assertNotEquals(WaterTreatment(0.1f, 0.2f, 0.3f), WaterTreatment(0.1f, 0.2f, 0.3f, detail = 0.25f))
+        assertNotEquals(WaterTreatment(0.1f, 0.2f, 0.3f), WaterTreatment(0.1f, 0.2f, 0.3f, shallows = shallows))
         assertFailsWith<IllegalArgumentException> { Specular(strength = -1f) }
         assertFailsWith<IllegalArgumentException> { Specular(strength = 1f, shininess = 0f) }
         assertEquals(Specular.DEFAULT_SHININESS, Specular(0.5f).shininess)

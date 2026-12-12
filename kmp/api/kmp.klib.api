@@ -1727,15 +1727,40 @@ final class com.rohittp.reng/WaterMask { // com.rohittp.reng/WaterMask|null[0]
     }
 }
 
+final class com.rohittp.reng/WaterShallows { // com.rohittp.reng/WaterShallows|null[0]
+    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // com.rohittp.reng/WaterShallows.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+
+    final val blue // com.rohittp.reng/WaterShallows.blue|{}blue[0]
+        final fun <get-blue>(): kotlin/Float // com.rohittp.reng/WaterShallows.blue.<get-blue>|<get-blue>(){}[0]
+    final val depthMetres // com.rohittp.reng/WaterShallows.depthMetres|{}depthMetres[0]
+        final fun <get-depthMetres>(): kotlin/Float // com.rohittp.reng/WaterShallows.depthMetres.<get-depthMetres>|<get-depthMetres>(){}[0]
+    final val green // com.rohittp.reng/WaterShallows.green|{}green[0]
+        final fun <get-green>(): kotlin/Float // com.rohittp.reng/WaterShallows.green.<get-green>|<get-green>(){}[0]
+    final val red // com.rohittp.reng/WaterShallows.red|{}red[0]
+        final fun <get-red>(): kotlin/Float // com.rohittp.reng/WaterShallows.red.<get-red>|<get-red>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/WaterShallows.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.rohittp.reng/WaterShallows.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.rohittp.reng/WaterShallows.toString|toString(){}[0]
+
+    final object Companion { // com.rohittp.reng/WaterShallows.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/WaterShallows> // com.rohittp.reng/WaterShallows.Companion.serializer|serializer(){}[0]
+    }
+}
+
 final class com.rohittp.reng/WaterTreatment { // com.rohittp.reng/WaterTreatment|null[0]
-    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ...) // com.rohittp.reng/WaterTreatment.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ..., kotlin/Float = ..., com.rohittp.reng/WaterShallows? = ...) // com.rohittp.reng/WaterTreatment.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;com.rohittp.reng.WaterShallows?){}[0]
 
     final val blue // com.rohittp.reng/WaterTreatment.blue|{}blue[0]
         final fun <get-blue>(): kotlin/Float // com.rohittp.reng/WaterTreatment.blue.<get-blue>|<get-blue>(){}[0]
+    final val detail // com.rohittp.reng/WaterTreatment.detail|{}detail[0]
+        final fun <get-detail>(): kotlin/Float // com.rohittp.reng/WaterTreatment.detail.<get-detail>|<get-detail>(){}[0]
     final val green // com.rohittp.reng/WaterTreatment.green|{}green[0]
         final fun <get-green>(): kotlin/Float // com.rohittp.reng/WaterTreatment.green.<get-green>|<get-green>(){}[0]
     final val red // com.rohittp.reng/WaterTreatment.red|{}red[0]
         final fun <get-red>(): kotlin/Float // com.rohittp.reng/WaterTreatment.red.<get-red>|<get-red>(){}[0]
+    final val shallows // com.rohittp.reng/WaterTreatment.shallows|{}shallows[0]
+        final fun <get-shallows>(): com.rohittp.reng/WaterShallows? // com.rohittp.reng/WaterTreatment.shallows.<get-shallows>|<get-shallows>(){}[0]
     final val strength // com.rohittp.reng/WaterTreatment.strength|{}strength[0]
         final fun <get-strength>(): kotlin/Float // com.rohittp.reng/WaterTreatment.strength.<get-strength>|<get-strength>(){}[0]
 
@@ -1744,6 +1769,9 @@ final class com.rohittp.reng/WaterTreatment { // com.rohittp.reng/WaterTreatment
     final fun toString(): kotlin/String // com.rohittp.reng/WaterTreatment.toString|toString(){}[0]
 
     final object Companion { // com.rohittp.reng/WaterTreatment.Companion|null[0]
+        final const val DEFAULT_DETAIL // com.rohittp.reng/WaterTreatment.Companion.DEFAULT_DETAIL|{}DEFAULT_DETAIL[0]
+            final fun <get-DEFAULT_DETAIL>(): kotlin/Float // com.rohittp.reng/WaterTreatment.Companion.DEFAULT_DETAIL.<get-DEFAULT_DETAIL>|<get-DEFAULT_DETAIL>(){}[0]
+
         final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/WaterTreatment> // com.rohittp.reng/WaterTreatment.Companion.serializer|serializer(){}[0]
     }
 }

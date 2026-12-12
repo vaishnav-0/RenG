@@ -33,6 +33,15 @@ internal const val GROUND_WATER_WINDOW_UNIFORM_NAME: String = "rengGroundWaterWi
 internal const val GROUND_WATER_PRESENT_UNIFORM_NAME: String = "rengGroundWaterPresent"
 internal const val GROUND_WATER_TINT_UNIFORM_NAME: String = "rengGroundWaterTint"
 
+/** ADR 0107's `(red, green, blue, depthMetres)` of the shallow colour; a depth of `0` is no shallows. */
+internal const val GROUND_WATER_SHALLOWS_UNIFORM_NAME: String = "rengGroundWaterShallows"
+
+/** ADR 0107's detail: how much of the imagery's `2Y` modulates the tint, `1` being ADR 0098's formula. */
+internal const val GROUND_WATER_DETAIL_UNIFORM_NAME: String = "rengGroundWaterDetail"
+
+/** ADR 0107's per-vertex depth below sea level, in metres, written only by a displacing vertex stage. */
+internal const val GROUND_WATER_DEPTH_VARYING_NAME: String = "rengGroundWaterDepth"
+
 /**
  * The texture unit a water mask is bound to, on both grounds. Past every unit either ground already
  * uses (the Mercator ground's six world strips and blend targets end at 6, the globe's at 2) and well
@@ -43,6 +52,29 @@ internal const val GROUND_WATER_TINT_UNIFORM_NAME: String = "rengGroundWaterTint
 internal const val GROUND_WATER_TEXTURE_UNIT: Int = 7
 
 private const val MAIN_OPENING: String = "void main() {\n"
+
+/** How [GROUND_ELEVATION_SOURCE] opens its function: the mark of a displacing vertex stage. */
+internal const val GROUND_ELEVATION_FUNCTION_DECLARATION: String = "float rengGroundElevationMetres(vec2 grid) {"
+
+/**
+ * ADR 0107's depth, declared in a displacing watered vertex stage after [GROUND_ELEVATION_SOURCE]'s
+ * uniforms: the same texel [GROUND_ELEVATION_SOURCE] reads for the same grid point, decoded the same
+ * way, but **before** `rengGroundDemFloor` and the exaggeration, and negated -- metres below sea level.
+ *
+ * The floor flattens the sea's geometry (ADR 0101); the colour still wants the depth the floor hid.
+ * The texel-selecting lines are [GROUND_ELEVATION_SOURCE]'s own, which `GroundWaterTest` holds them to.
+ */
+internal const val GROUND_WATER_DEPTH_VERTEX_GLSL: String =
+    "out float $GROUND_WATER_DEPTH_VARYING_NAME;\n" +
+        "float rengGroundWaterDepthMetres(vec2 grid) {\n" +
+        "    float interior = rengGroundDemGrid.x;\n" +
+        "    vec2 source = vec2(\n" +
+        "        mix(rengGroundDemWindow.x, rengGroundDemWindow.y, grid.x),\n" +
+        "        mix(rengGroundDemWindow.z, rengGroundDemWindow.w, grid.y));\n" +
+        "    vec2 centre = (floor(source * interior) + 1.5) / (interior + 2.0);\n" +
+        "    vec3 channels = textureLod(rengGroundDem, centre, 0.0).rgb;\n" +
+        "    return -(dot(channels, rengGroundDemDecode.xyz) + rengGroundDemDecode.w);\n" +
+        "}\n"
 
 /** Every ground vertex stage builds this local before applying its colour window. */
 private const val GROUND_TILE_UV_LOCAL: String = "vec2 rengGroundTileUv"
@@ -55,19 +87,30 @@ private const val GROUND_TILE_UV_LOCAL: String = "vec2 rengGroundTileUv"
  * own mask is not resident yet is drawn from an ancestor's mask through the window it occupies there
  * (ADR 0057's mechanism), independently of whether its colour came from its own texture. A polar cap's
  * collapsed `v` therefore lands on the mask's own edge row, exactly as it lands on the colour's.
+ *
+ * With [demGrid] -- the GLSL name of a displacing stage's grid coordinate, the one it hands
+ * `rengGroundElevationMetres` -- the stage also writes ADR 0107's per-vertex depth
+ * ([GROUND_WATER_DEPTH_VERTEX_GLSL]) for the shallows colour.
  */
-internal fun wateredGroundVertexSource(source: String): String {
+internal fun wateredGroundVertexSource(source: String, demGrid: String? = null): String {
     require(source.indexOf(MAIN_OPENING) >= 0 && source.indexOf(MAIN_OPENING) == source.lastIndexOf(MAIN_OPENING)) {
         "a watered ground vertex stage wraps exactly one main"
     }
     require(source.contains(GROUND_TILE_UV_LOCAL)) { "a watered ground vertex stage builds rengGroundTileUv" }
     require(source.endsWith("}\n")) { "a ground vertex stage ends with its main" }
+    if (demGrid != null) {
+        require(source.contains(GROUND_ELEVATION_FUNCTION_DECLARATION)) {
+            "a watered vertex stage given a DEM grid reads the DEM"
+        }
+    }
     val declarations =
         "uniform vec3 $GROUND_WATER_WINDOW_UNIFORM_NAME;\n" +
-            "out vec2 rengGroundWaterUv;\n"
+            "out vec2 rengGroundWaterUv;\n" +
+            (if (demGrid != null) GROUND_WATER_DEPTH_VERTEX_GLSL else "")
     val tail =
         "    rengGroundWaterUv = rengGroundTileUv * $GROUND_WATER_WINDOW_UNIFORM_NAME.x + " +
-            "$GROUND_WATER_WINDOW_UNIFORM_NAME.yz;\n"
+            "$GROUND_WATER_WINDOW_UNIFORM_NAME.yz;\n" +
+            (if (demGrid != null) "    $GROUND_WATER_DEPTH_VARYING_NAME = rengGroundWaterDepthMetres($demGrid);\n" else "")
     return source.replace(MAIN_OPENING, declarations + MAIN_OPENING).dropLast(2) + tail + "}\n"
 }
 
@@ -80,10 +123,27 @@ internal fun wateredGroundVertexSource(source: String): String {
  * `rengGroundWaterTint`; a frame with no treatment hands it a strength of `0`, at which `mix` returns
  * the colour it was given.
  */
-internal val GROUND_WATER_GLSL: String =
+internal val GROUND_WATER_GLSL: String = groundWaterGlsl(depth = false)
+
+/**
+ * [GROUND_WATER_GLSL], or -- with [depth], for a fragment stage behind a displacing vertex stage --
+ * ADR 0107's shallows added: the tint is first blended from the shallow colour toward itself by the
+ * interpolated depth. Without [depth] the shallows uniform is not declared at all, so a flat tile has
+ * no depth to misread. [GROUND_WATER_DETAIL_UNIFORM_NAME] is declared in both.
+ */
+internal fun groundWaterGlsl(depth: Boolean): String =
     "uniform sampler2D $GROUND_WATER_MASK_UNIFORM_NAME;\n" +
         "uniform float $GROUND_WATER_PRESENT_UNIFORM_NAME;\n" +
         "uniform vec4 $GROUND_WATER_TINT_UNIFORM_NAME;\n" +
+        "uniform float $GROUND_WATER_DETAIL_UNIFORM_NAME;\n" +
+        (
+            if (depth) {
+                "uniform vec4 $GROUND_WATER_SHALLOWS_UNIFORM_NAME;\n" +
+                    "in float $GROUND_WATER_DEPTH_VARYING_NAME;\n"
+            } else {
+                ""
+            }
+            ) +
         "in vec2 rengGroundWaterUv;\n" +
         "float rengGroundWaterAmount() {\n" +
         "    return texture($GROUND_WATER_MASK_UNIFORM_NAME, rengGroundWaterUv).r * " +
@@ -91,7 +151,19 @@ internal val GROUND_WATER_GLSL: String =
         "}\n" +
         "vec4 rengGroundWatered(vec4 colour, float water) {\n" +
         "    float luminance = dot(colour.rgb, vec3(0.2126, 0.7152, 0.0722));\n" +
-        "    vec3 tinted = min($GROUND_WATER_TINT_UNIFORM_NAME.rgb * (2.0 * luminance), vec3(colour.a));\n" +
+        "    vec3 tint = $GROUND_WATER_TINT_UNIFORM_NAME.rgb;\n" +
+        (
+            if (depth) {
+                "    if ($GROUND_WATER_SHALLOWS_UNIFORM_NAME.w > 0.0) {\n" +
+                    "        tint = mix($GROUND_WATER_SHALLOWS_UNIFORM_NAME.rgb, tint, " +
+                    "smoothstep(0.0, $GROUND_WATER_SHALLOWS_UNIFORM_NAME.w, $GROUND_WATER_DEPTH_VARYING_NAME));\n" +
+                    "    }\n"
+            } else {
+                ""
+            }
+            ) +
+        "    vec3 tinted = min(tint * mix(colour.a, 2.0 * luminance, $GROUND_WATER_DETAIL_UNIFORM_NAME), " +
+        "vec3(colour.a));\n" +
         "    return vec4(mix(colour.rgb, tinted, $GROUND_WATER_TINT_UNIFORM_NAME.a * water), colour.a);\n" +
         "}\n"
 
@@ -100,11 +172,11 @@ internal val GROUND_WATER_GLSL: String =
  * renames it and for the same reason, then the treatment applied to the colour it wrote, then -- when
  * [lit] -- ADR 0097's light with ADR 0098's glint, which reads the same mask value.
  */
-internal fun wateredGroundFragmentSource(source: String, lit: Boolean): String {
+internal fun wateredGroundFragmentSource(source: String, lit: Boolean, depth: Boolean = false): String {
     require(source.indexOf(MAIN_OPENING) >= 0 && source.indexOf(MAIN_OPENING) == source.lastIndexOf(MAIN_OPENING)) {
         "a watered ground fragment stage wraps exactly one main"
     }
-    val preamble = GROUND_WATER_GLSL + (if (lit) groundLightingGlsl(specular = true) else "")
+    val preamble = groundWaterGlsl(depth) + (if (lit) groundLightingGlsl(specular = true) else "")
     return source.replace(MAIN_OPENING, preamble + "void rengGroundUnlitColour() {\n") +
         MAIN_OPENING +
         "    rengGroundUnlitColour();\n" +
@@ -122,6 +194,10 @@ internal fun wateredGroundFragmentSource(source: String, lit: Boolean): String {
  * [litGroundVertexSource] and wrap [unshadedFragment] -- the lighting replaces terrain shading's relief
  * path, ADR 0097 -- while an unlit watered twin wraps [plain]'s own fragment stage, so a renderer's
  * terrain shading still shades its water.
+ *
+ * [demGrid] names a displacing pair's grid coordinate (ADR 0107): its watered twins carry the water's
+ * depth from vertex to fragment for [WaterTreatment.shallows]. A flat pair passes none, and its
+ * twins are ADR 0098's.
  */
 internal fun treatedGroundShaderPair(
     treatment: GroundTreatment,
@@ -130,6 +206,7 @@ internal fun treatedGroundShaderPair(
     geometricNormal: String,
     lightNormal: String,
     helpers: String = "",
+    demGrid: String? = null,
 ): ShaderPair {
     if (treatment == GroundTreatment.PLAIN) return plain
     val litVertex = if (treatment.lit) {
@@ -138,12 +215,14 @@ internal fun treatedGroundShaderPair(
         plain.vertexSource
     }
     return ShaderPair(
-        vertexSource = if (treatment.water) wateredGroundVertexSource(litVertex) else litVertex,
+        vertexSource = if (treatment.water) wateredGroundVertexSource(litVertex, demGrid) else litVertex,
         fragmentSource = when (treatment) {
             GroundTreatment.PLAIN -> error("handled above")
             GroundTreatment.LIT -> litGroundFragmentSource(unshadedFragment)
-            GroundTreatment.WATER -> wateredGroundFragmentSource(plain.fragmentSource, lit = false)
-            GroundTreatment.LIT_WATER -> wateredGroundFragmentSource(unshadedFragment, lit = true)
+            GroundTreatment.WATER ->
+                wateredGroundFragmentSource(plain.fragmentSource, lit = false, depth = demGrid != null)
+            GroundTreatment.LIT_WATER ->
+                wateredGroundFragmentSource(unshadedFragment, lit = true, depth = demGrid != null)
         },
     )
 }
@@ -154,6 +233,10 @@ internal class GroundWaterUniformLocations(
     val window: Int,
     val present: Int,
     val tint: Int,
+    /** ADR 0107's detail; declared in every watered program. */
+    val detail: Int = -1,
+    /** ADR 0107's shallows; `-1` in a program whose ground is not displaced. */
+    val shallows: Int = -1,
 )
 
 internal fun resolveGroundWaterUniforms(binding: GlBinding, program: Int): GroundWaterUniformLocations =
@@ -162,25 +245,37 @@ internal fun resolveGroundWaterUniforms(binding: GlBinding, program: Int): Groun
         window = binding.getUniformLocation(program, GROUND_WATER_WINDOW_UNIFORM_NAME),
         present = binding.getUniformLocation(program, GROUND_WATER_PRESENT_UNIFORM_NAME),
         tint = binding.getUniformLocation(program, GROUND_WATER_TINT_UNIFORM_NAME),
+        detail = binding.getUniformLocation(program, GROUND_WATER_DETAIL_UNIFORM_NAME),
+        shallows = binding.getUniformLocation(program, GROUND_WATER_SHALLOWS_UNIFORM_NAME),
     )
 
 /**
  * The frame-wide value a watered ground reads: [tint] is `(red, green, blue, strength)` of the frame's
  * [WaterTreatment], or all zero when the frame has none -- a mask read only by the glint.
  */
-internal class GroundWaterFrame(val tint: FloatArray) {
+internal class GroundWaterFrame(
+    val tint: FloatArray,
+    /** ADR 0107's detail; `1` -- ADR 0098's `2Y` -- when the frame has no treatment, which then has strength `0`. */
+    val detail: Float = WaterTreatment.DEFAULT_DETAIL,
+    /** ADR 0107's `(red, green, blue, depthMetres)`, all zero when the treatment has no shallows. */
+    val shallows: FloatArray = FloatArray(4),
+) {
     init {
         require(tint.size == 4) { "a water tint carries red, green, blue and strength" }
+        require(shallows.size == 4) { "shallow water carries red, green, blue and a depth" }
     }
 
     internal companion object {
-        fun of(treatment: WaterTreatment?): GroundWaterFrame = GroundWaterFrame(
-            if (treatment == null) {
-                floatArrayOf(0f, 0f, 0f, 0f)
-            } else {
-                floatArrayOf(treatment.red, treatment.green, treatment.blue, treatment.strength)
-            },
-        )
+        fun of(treatment: WaterTreatment?): GroundWaterFrame = if (treatment == null) {
+            GroundWaterFrame(floatArrayOf(0f, 0f, 0f, 0f))
+        } else {
+            GroundWaterFrame(
+                tint = floatArrayOf(treatment.red, treatment.green, treatment.blue, treatment.strength),
+                detail = treatment.detail,
+                shallows = treatment.shallows?.let { floatArrayOf(it.red, it.green, it.blue, it.depthMetres) }
+                    ?: FloatArray(4),
+            )
+        }
     }
 }
 
@@ -189,6 +284,17 @@ internal fun bindGroundWaterFrame(binding: GlBinding, locations: GroundWaterUnif
     if (locations.mask >= 0) binding.uniform1i(locations.mask, GROUND_WATER_TEXTURE_UNIT)
     if (locations.tint >= 0) {
         binding.uniform4f(locations.tint, frame.tint[0], frame.tint[1], frame.tint[2], frame.tint[3])
+    }
+    // Always set: an unset float reads 0, which would flatten every watered program's water.
+    if (locations.detail >= 0) binding.uniform1f(locations.detail, frame.detail)
+    if (locations.shallows >= 0) {
+        binding.uniform4f(
+            locations.shallows,
+            frame.shallows[0],
+            frame.shallows[1],
+            frame.shallows[2],
+            frame.shallows[3],
+        )
     }
 }
 

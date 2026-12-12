@@ -572,6 +572,7 @@ private fun terrainGlobeGroundShaderPair(
         geometricNormal = GLOBE_GROUND_UP_GLSL,
         lightNormal = if (terrainShading) GLOBE_TERRAIN_NORMAL_GLSL else GLOBE_GROUND_UP_GLSL,
         helpers = if (terrainShading) GLOBE_ENU_TO_GLOBE_GLSL else "",
+        demGrid = "rengGlobeGroundGrid",
     )
 
 private fun buildGlobeGroundPipeline(
@@ -784,6 +785,7 @@ internal fun ensureGlobeGroundMixedPrograms(
         geometricNormal = GLOBE_GROUND_UP_GLSL,
         lightNormal = if (pipeline.terrainShading) GLOBE_TERRAIN_NORMAL_GLSL else GLOBE_GROUND_UP_GLSL,
         helpers = if (pipeline.terrainShading) GLOBE_ENU_TO_GLOBE_GLSL else "",
+        demGrid = "rengGlobeGroundGrid",
     )
     val terrainMixedKey = deriver.internalPipeline(
         role = InternalPipelineRole.GROUND_MIXED,

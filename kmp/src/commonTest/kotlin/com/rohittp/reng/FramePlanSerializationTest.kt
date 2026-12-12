@@ -132,7 +132,14 @@ class FramePlanSerializationTest {
                     fadeZooms = 4.5..6.0,
                     specular = Specular(strength = 0.35f, shininess = 16f),
                 ),
-                water = WaterTreatment(red = 0.05f, green = 0.2f, blue = 0.45f, strength = 0.75f),
+                water = WaterTreatment(
+                    red = 0.05f,
+                    green = 0.2f,
+                    blue = 0.45f,
+                    strength = 0.75f,
+                    detail = 0.25f,
+                    shallows = WaterShallows(red = 0.4f, green = 0.8f, blue = 0.95f, depthMetres = 1500f),
+                ),
                 lines = listOf(
                     Line3D(
                         points = listOf(Vector3(40.5, -73.75, 0.0), Vector3(45.0, -30.0, 9000.0), Vector3(51.5, -0.25, 12.5)),
@@ -208,6 +215,8 @@ class FramePlanSerializationTest {
             "fadeStartZoom", "fadeEndZoom", "strength", "exponent", "red", "green", "blue",
             // WaterMask + Specular + WaterTreatment (ADR 0098)
             "waterMask", "resolution", "specular", "shininess", "water",
+            // ADR 0107
+            "detail", "shallows", "depthMetres",
             // ADR 0100
             "terrainExaggeration",
             // ADR 0101
