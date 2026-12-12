@@ -1,7 +1,7 @@
 package com.rohittp.reng.internal.planning
 
 import com.rohittp.reng.ProjectionMode
-import com.rohittp.reng.internal.projection.MERCATOR_MAXIMUM_LATITUDE_DEGREES
+import com.rohittp.reng.internal.projection.globeScaleLatitude
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -48,16 +48,15 @@ internal const val BASEMAP_TILE_TEXELS: Double = 512.0
  * `GlobeLodTest`). It is also not clamped to the LOD range: at latitude 85.0511 it exceeds `22` by
  * 3.54, and clamping it there would shrink the globe by 11.6x rather than saturate a LOD.
  *
- * [latitude] must already be within Mercator's supported band. Every camera reaching frame planning
- * has been through `validateMercatorCamera`, which refuses anything wider with a typed
- * `INVALID_VALUE` failure long before a LOD is observed.
+ * [latitude] is a camera's, in `[-90, 90]`. A globe camera may look past Mercator's limit (ADR 0103),
+ * and there the scale is taken at [globeScaleLatitude] -- the limit -- exactly as
+ * `resolveGlobeCamera` takes it, so a polar camera's sphere is the one a camera at the limit has and
+ * no `1 / cos` at the pole is ever evaluated. Within the limit [globeScaleLatitude] is the identity.
  */
 internal fun latitudeMatchedGlobeZoom(zoom: Double, latitude: Double): Double {
     require(zoom.isFinite()) { "zoom must be finite" }
-    require(latitude.isFinite() && abs(latitude) <= MERCATOR_MAXIMUM_LATITUDE_DEGREES) {
-        "latitude must be within the Mercator-supported band"
-    }
-    return zoom - log2(cos(latitude * PI / 180.0))
+    require(latitude.isFinite() && abs(latitude) <= 90.0) { "latitude must be within [-90, 90]" }
+    return zoom - log2(cos(globeScaleLatitude(latitude) * PI / 180.0))
 }
 
 /**
@@ -99,8 +98,9 @@ internal fun basemapTileSideLogicalPixels(
             BASEMAP_TILE_TEXELS * 2.0.pow(zoom - selectedLod)
         }
 
+        // ADR 0103: past Mercator's limit the tile is measured where the scale is, at the limit.
         ProjectionMode.GLOBE ->
             globeWorldSizeLogicalPixels(zoom, latitude) / 2.0.pow(selectedLod.toDouble()) *
-                cos(latitude * PI / 180.0)
+                cos(globeScaleLatitude(latitude) * PI / 180.0)
     }
 }

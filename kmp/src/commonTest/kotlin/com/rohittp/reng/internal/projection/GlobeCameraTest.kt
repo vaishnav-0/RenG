@@ -10,6 +10,7 @@ import com.rohittp.reng.internal.planning.SpatialOutcome
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.log2
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -389,27 +390,136 @@ class GlobeCameraTest {
     }
 
     @Test
-    fun cameraResolutionPreservesMercatorLatitudeThenWorldCopyFailureMapping() {
-        val invalidLatitude = resolveGlobeCamera(
-            camera = camera(latitude = MERCATOR_MAXIMUM_LATITUDE_DEGREES + 1.0),
-            outputPixelSize = OUTPUT,
-        )
+    fun cameraResolutionKeepsTheWorldCopyFailureMappingAtEveryLatitude() {
+        // ADR 0103: a globe camera's latitude is no longer refused past Mercator's limit -- the public
+        // `Camera` already bounds it to [-90, 90] -- but its world copy is, polar or not.
         val invalidCopy = resolveGlobeCamera(
             camera = camera(unwrappedLongitude = 16385.0 * 360.0 - 180.0),
             outputPixelSize = OUTPUT,
         )
+        val invalidPolarCopy = resolveGlobeCamera(
+            camera = camera(latitude = 89.0, unwrappedLongitude = 16385.0 * 360.0 - 180.0),
+            outputPixelSize = OUTPUT,
+        )
 
-        assertSpatialFailure(invalidLatitude, "camera.latitude")
         assertSpatialFailure(invalidCopy, "camera.unwrappedLongitude")
+        assertSpatialFailure(invalidPolarCopy, "camera.unwrappedLongitude")
+        assertSpatialFailure(
+            assertIs<SpatialOutcome.Failure>(
+                resolveMercatorCamera(camera(latitude = MERCATOR_MAXIMUM_LATITUDE_DEGREES + 1.0), OUTPUT),
+            ),
+            "camera.latitude",
+        )
+    }
+
+    /**
+     * ADR 0103's byte-identity promise, as a value: a camera within Mercator's limit -- the limit itself
+     * included -- resolves to exactly the camera the pre-0103 formulation built, field for field.
+     */
+    @Test
+    fun aCameraWithinTheLimitResolvesExactlyAsBefore() {
+        val latitudes = listOf(MERCATOR_MAXIMUM_LATITUDE_DEGREES, -MERCATOR_MAXIMUM_LATITUDE_DEGREES, 85.0, TILTED_LATITUDE)
+        for (latitude in latitudes) {
+            val plan = camera(
+                latitude = latitude,
+                unwrappedLongitude = TILTED_LONGITUDE,
+                zoom = 3.0,
+                bearing = 37.0,
+                pitch = 52.0,
+            )
+            val resolved = resolve(plan)
+            val mercatorAnchor = assertIs<SpatialOutcome.Success<MercatorPosition>>(
+                validateMercatorCamera(resolved.geographicGroundAnchor),
+            ).value
+            val basis = globeEastNorthUpBasis(mercatorAnchor.x, mercatorAnchor.y)
+            val up = basis.column(2)
+            assertEquals(mercatorAnchor, resolved.mercatorAnchor)
+            assertEquals(basis.column(0), resolved.anchorEast)
+            assertEquals(basis.column(1), resolved.anchorNorth)
+            assertEquals(up, resolved.anchorUp)
+            assertEquals(plan.zoom - log2(hypot(up.x, up.y)), resolved.effectiveZoom)
+        }
+    }
+
+    /**
+     * ADR 0103: a globe camera may look past Mercator's limit, to the poles. Its scale holds the value a
+     * camera at the limit has; its basis is orthonormal, right-handed and finite at the pole itself for
+     * every bearing; and its own target is at the centre of the screen.
+     */
+    @Test
+    fun aPolarCameraHoldsTheLimitScaleAndAFiniteOrthonormalBasis() {
+        val atTheLimit = resolve(camera(latitude = MERCATOR_MAXIMUM_LATITUDE_DEGREES, zoom = 3.0))
+        val atTheSouthernLimit = resolve(camera(latitude = -MERCATOR_MAXIMUM_LATITUDE_DEGREES, zoom = 3.0))
+        for (latitude in listOf(85.06, 88.0, 89.999_999, 90.0, -88.0, -90.0)) {
+            for (bearing in listOf(0.0, 90.0, 270.0)) {
+                for (longitude in listOf(0.0, 37.0, -179.0)) {
+                    val resolved = resolve(
+                        camera(
+                            latitude = latitude,
+                            unwrappedLongitude = longitude,
+                            zoom = 3.0,
+                            bearing = bearing,
+                            pitch = 30.0,
+                        ),
+                    )
+                    val label = "latitude $latitude, longitude $longitude, bearing $bearing"
+                    val limit = if (latitude > 0.0) atTheLimit else atTheSouthernLimit
+                    assertClose(limit.effectiveZoom, resolved.effectiveZoom, tolerance = 1e-12)
+                    assertClose(limit.radiusLogicalPixels, resolved.radiusLogicalPixels, tolerance = 1e-6)
+                    val vectors = listOf(resolved.anchorEast, resolved.anchorNorth, resolved.anchorUp, resolved.eyeGlobeFixed)
+                    for (vector in vectors) {
+                        assertTrue(vector.x.isFinite() && vector.y.isFinite() && vector.z.isFinite(), label)
+                    }
+                    assertClose(1.0, sqrt(resolved.anchorEast.dot(resolved.anchorEast)))
+                    assertClose(1.0, sqrt(resolved.anchorNorth.dot(resolved.anchorNorth)))
+                    assertClose(1.0, sqrt(resolved.anchorUp.dot(resolved.anchorUp)))
+                    assertClose(0.0, resolved.anchorEast.dot(resolved.anchorNorth))
+                    assertClose(0.0, resolved.anchorEast.dot(resolved.anchorUp))
+                    assertClose(0.0, resolved.anchorNorth.dot(resolved.anchorUp))
+                    assertVectorClose(resolved.anchorUp, resolved.anchorEast.cross(resolved.anchorNorth))
+                    assertVectorClose(sphereDirection(latitude, longitude), resolved.anchorUp)
+                    // North climbs toward the north pole everywhere short of a pole.
+                    if (abs(latitude) < 90.0) assertTrue(resolved.anchorNorth.z > 0.0, label)
+                    val target = projectGeographicPosition(resolved, GeographicPosition(latitude, longitude, 0.0))
+                    val projected = assertIs<ScreenProjection.Projected>(target, label)
+                    assertClose(OUTPUT.width / 2.0, projected.pixelX, tolerance = 1e-6)
+                    assertClose(OUTPUT.height / 2.0, projected.pixelY, tolerance = 1e-6)
+                }
+            }
+        }
+    }
+
+    /** The pole's basis is the limit of its meridian's: a camera climbing a meridian meets no jump. */
+    @Test
+    fun thePolarBasisIsContinuousAcrossTheLimitAndIntoThePole() {
+        val below = resolve(camera(latitude = MERCATOR_MAXIMUM_LATITUDE_DEGREES, unwrappedLongitude = 37.0))
+        val above = resolve(camera(latitude = MERCATOR_MAXIMUM_LATITUDE_DEGREES + 1e-9, unwrappedLongitude = 37.0))
+        assertVectorClose(below.anchorEast, above.anchorEast, tolerance = 1e-9)
+        assertVectorClose(below.anchorNorth, above.anchorNorth, tolerance = 1e-9)
+        assertVectorClose(below.anchorUp, above.anchorUp, tolerance = 1e-9)
+
+        val nearPole = resolve(camera(latitude = 90.0 - 1e-7, unwrappedLongitude = 37.0))
+        val pole = resolve(camera(latitude = 90.0, unwrappedLongitude = 37.0))
+        assertVectorClose(nearPole.anchorEast, pole.anchorEast, tolerance = 1e-8)
+        assertVectorClose(nearPole.anchorNorth, pole.anchorNorth, tolerance = 1e-8)
+        assertVectorClose(nearPole.anchorUp, pole.anchorUp, tolerance = 1e-8)
+        // At the pole, north is the direction away from the camera's own meridian (longitude 37).
+        assertVectorClose(
+            DoubleVector3(-cos(37.0 * PI / 180.0), -sin(37.0 * PI / 180.0), 0.0),
+            pole.anchorNorth,
+            tolerance = 1e-12,
+        )
     }
 
     @Test
-    fun aPositionOutsideTheMercatorDomainStillHasNoPixelOnAGlobe() {
-        val resolved = resolveTilted()
+    fun aPositionPastTheLimitHasAPixelOnAGlobeAndOneOffTheSphereDoesNot() {
+        val resolved = resolve(camera(latitude = 88.0, zoom = 3.0))
 
+        assertIs<ScreenProjection.Projected>(projectGeographicPosition(resolved, GeographicPosition(89.0, 0.0, 0.0)))
+        assertIs<ScreenProjection.Projected>(projectGeographicPosition(resolved, GeographicPosition(90.0, 0.0, 0.0)))
         assertEquals(
             ScreenProjection.OutsideSupportedDomain,
-            projectGeographicPosition(resolved, GeographicPosition(89.0, 0.0, 0.0)),
+            projectGeographicPosition(resolved, GeographicPosition(90.5, 0.0, 0.0)),
         )
     }
 
@@ -478,6 +588,12 @@ class GlobeCameraTest {
             radiusLogicalPixels = 512.0,
             cameraDistanceLogicalPixels = cameraDistanceLogicalPixels,
         )
+    }
+
+    private fun sphereDirection(latitudeDegrees: Double, longitudeDegrees: Double): DoubleVector3 {
+        val latitude = latitudeDegrees * PI / 180.0
+        val longitude = longitudeDegrees * PI / 180.0
+        return DoubleVector3(cos(latitude) * cos(longitude), cos(latitude) * sin(longitude), sin(latitude))
     }
 
     private fun homogeneousRow(matrix: DoubleMatrix4, row: Int, point: DoubleVector3): Double =

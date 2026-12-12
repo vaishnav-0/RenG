@@ -128,6 +128,40 @@ internal class GlobeGroundFootprint internal constructor(
         return anyFeasibleGlobeDirection(cameraHalfSpaces + cell.halfSpaces())
     }
 
+    /**
+     * [mayAdmitMercatorCell] for a cell **together with the polar cap that hangs off it** (ADR 0103): a
+     * top-row cell (`minimumY == 0`) carries the wedge from Mercator's limit to the north pole between
+     * its own meridians, and a bottom-row cell (`maximumY == 1`) the southern one, because the globe
+     * ground draws exactly those wedges from exactly those tiles. The cell is tested first and the cap
+     * only when the cell fails, so this admits every cell [mayAdmitMercatorCell] admits and adds only
+     * cells whose cap alone is in view -- which a camera looking at or over a pole sees, and which
+     * without this would leave that part of the cap undrawn.
+     */
+    fun mayAdmitMercatorCellOrCap(
+        minimumX: Double,
+        maximumX: Double,
+        minimumY: Double,
+        maximumY: Double,
+    ): Boolean = mayAdmitMercatorCell(minimumX, maximumX, minimumY, maximumY) ||
+        (minimumY == 0.0 && mayAdmit(polarCapCell(minimumX, maximumX, north = true))) ||
+        (maximumY == 1.0 && mayAdmit(polarCapCell(minimumX, maximumX, north = false)))
+
+    /** [admitsMercatorCell] with the cap [mayAdmitMercatorCellOrCap] describes, decided exactly. */
+    fun admitsMercatorCellOrCap(
+        minimumX: Double,
+        maximumX: Double,
+        minimumY: Double,
+        maximumY: Double,
+    ): Boolean = admitsMercatorCell(minimumX, maximumX, minimumY, maximumY) ||
+        (minimumY == 0.0 && admits(polarCapCell(minimumX, maximumX, north = true))) ||
+        (maximumY == 1.0 && admits(polarCapCell(minimumX, maximumX, north = false)))
+
+    private fun admits(cell: MercatorCell): Boolean {
+        if (!mayAdmit(cell)) return false
+        if (cell.representativeDirections().any(::containsUnitDirection)) return true
+        return anyFeasibleGlobeDirection(cameraHalfSpaces + cell.halfSpaces())
+    }
+
     private fun mayAdmit(cell: MercatorCell): Boolean = cameraHalfSpaces.all { halfSpace ->
         val maximum = maximumOverSphericalRectangle(
             normal = halfSpace.normal,
@@ -474,6 +508,29 @@ private fun mercatorCell(
         longitudeHalfWidth = 0.5 * (eastLongitude - westLongitude),
         northSine = north.z,
         southSine = south.z,
+    )
+}
+
+/**
+ * The polar cap wedge a top- or bottom-row cell carries on the globe (ADR 0103): between the cell's own
+ * meridians, from Mercator's limit -- the latitude of `y = 0` or `y = 1`, by [mercatorCell]'s own path --
+ * to the pole.
+ */
+private fun polarCapCell(minimumX: Double, maximumX: Double, north: Boolean): MercatorCell {
+    val edge = unitSphereDirection(HALF_WORLD, if (north) 0.0 else 1.0)
+    val edgeLatitude = atan2(edge.z, edge.x)
+    val poleLatitude = if (north) 0.5 * PI else -0.5 * PI
+    val northLatitude = if (north) poleLatitude else edgeLatitude
+    val southLatitude = if (north) edgeLatitude else poleLatitude
+    val westLongitude = 2.0 * PI * (minimumX - HALF_WORLD)
+    val eastLongitude = 2.0 * PI * (maximumX - HALF_WORLD)
+    return MercatorCell(
+        latitudeCentre = 0.5 * (northLatitude + southLatitude),
+        latitudeHalfWidth = 0.5 * (northLatitude - southLatitude),
+        longitudeCentre = 0.5 * (westLongitude + eastLongitude),
+        longitudeHalfWidth = 0.5 * (eastLongitude - westLongitude),
+        northSine = if (north) 1.0 else edge.z,
+        southSine = if (north) edge.z else -1.0,
     )
 }
 

@@ -18,9 +18,12 @@ import com.rohittp.reng.internal.gl.ShaderDialect
 import com.rohittp.reng.internal.math.DoubleMatrix4
 import com.rohittp.reng.internal.math.DoubleVector3
 import com.rohittp.reng.internal.planning.SpatialOutcome
+import com.rohittp.reng.internal.projection.GeographicPosition
 import com.rohittp.reng.internal.projection.GlobeRayResult
 import com.rohittp.reng.internal.projection.ResolvedGlobeCamera
+import com.rohittp.reng.internal.projection.ScreenProjection
 import com.rohittp.reng.internal.projection.physicalPixelGlobeRay
+import com.rohittp.reng.internal.projection.projectVisibleGeographicPosition
 import com.rohittp.reng.internal.projection.resolveGlobeCamera
 import com.rohittp.reng.internal.projection.unitSphereDirection
 import kotlin.io.encoding.Base64
@@ -94,6 +97,7 @@ internal fun runLightingReadbackSuite(
         case("a faded-out frame is the unlit frame") { assertFadeEndsAtTheUnlitFrame(fixture) }
         case("globe and flat frames agree at the switch") { assertGlobeAndFlatAgreeAtTheSwitch(fixture) }
         case("a model is lit from the camera light's direction") { assertModelFollowsTheCameraLight(fixture) }
+        case("a model beside the pole draws on a globe looking at the pole") { assertAModelBesideThePoleDraws(fixture) }
     } finally {
         renderer.close()
         binding.deleteFramebuffers(1, intArrayOf(target))
@@ -112,7 +116,7 @@ internal fun runLightingReadbackSuite(
  */
 internal const val LIGHTING_READBACK_PIXELS: Int = 256
 
-private const val LIGHTING_CASE_COUNT: Int = 8
+private const val LIGHTING_CASE_COUNT: Int = 9
 
 /** The grey every tile is, and therefore what an unlit ground reads at every pixel. */
 private const val GREY: Int = 128
@@ -403,6 +407,80 @@ private fun assertModelFollowsTheCameraLight(fixture: LightingFixture) {
     val unlit = drawn(null)
     expectGrey(unlit.first, 0.35 + 0.65 * max(0.0, -half * adrLight.x + half * adrLight.z), "with no lighting, the left patch")
     expectGrey(unlit.second, 0.35 + 0.65 * max(0.0, half * adrLight.x + half * adrLight.z), "with no lighting, the right patch")
+}
+
+/**
+ * ADR 0103: a globe camera may look at a pole and a model may stand past Mercator's limit. The camera is
+ * at 90 N, zoom 1.4 -- so the scale is the limit's and the sphere's radius about 2,490 pixels -- and the
+ * quad pair stands at 89 N, 90 degrees east of the camera's meridian, which a hand derivation puts
+ * `R cos 89` (about 43 pixels) right of the centre at bearing 0. Both patches must draw there, lit by
+ * ADR 0026's unlit-frame light exactly as [assertModelFollowsTheCameraLight] predicts for a flat frame --
+ * screen-anchored rotation and scale make the two the same picture. Mercator refuses the same model under
+ * `mapPosition.latitude`.
+ */
+private fun assertAModelBesideThePoleDraws(fixture: LightingFixture) {
+    val camera = Camera(90.0, 20.0, 1.4, 0.0, 0.0)
+    val anchor = Vector3(89.0, 110.0, 0.0)
+    val resolved = fixture.resolveGlobe(camera)
+    val projected = projectVisibleGeographicPosition(resolved, GeographicPosition(anchor.x, anchor.y, anchor.z))
+    assertTrue(projected is ScreenProjection.Projected, "the anchor at 89 N must project, gave $projected")
+    val column = (projected as ScreenProjection.Projected).pixelX - 0.5
+    val row = LIGHTING_READBACK_PIXELS - projected.pixelY - 0.5
+    val centre = LIGHTING_READBACK_PIXELS / 2.0 - 0.5
+    val arc = resolved.radiusLogicalPixels * cos(89.0 * PI / 180.0)
+    assertTrue(
+        abs(column - (centre + arc)) < 0.5 && abs(row - centre) < 0.5,
+        "the anchor projects to ($column, $row); by hand it is ${centre + arc} right of a centre at $centre",
+    )
+    fun plan(mode: ProjectionMode, planCamera: Camera) = FramePlan(
+        frameIndex = fixture.nextFrameIndex(),
+        camera = planCamera,
+        projectionMode = mode,
+        drawBasemap = false,
+        drawLabels = false,
+        models = listOf(
+            Model(
+                placement = Placement(
+                    positionMode = AnchoringMode.MAP,
+                    position = anchor,
+                    rotationMode = AnchoringMode.SCREEN,
+                    rotation = Vector3(0.0, 0.0, 0.0),
+                    scaleMode = AnchoringMode.SCREEN,
+                    scale = MODEL_SCALE,
+                ),
+                glb = ResourceLocator(QUAD_PAIR_GLB_URL),
+            ),
+        ),
+    )
+    val frame = fixture.render(plan(ProjectionMode.GLOBE, camera))
+    val left = frame.pixel((column - 0.55 * MODEL_SCALE).roundToInt(), row.roundToInt())
+    val right = frame.pixel((column + 0.55 * MODEL_SCALE).roundToInt(), row.roundToInt())
+    val adrLight = DoubleVector3(
+        sin(335.0 * PI / 180.0) * cos(PI / 4.0),
+        cos(335.0 * PI / 180.0) * cos(PI / 4.0),
+        sin(PI / 4.0),
+    )
+    val half = 1.0 / sqrt(2.0)
+    for ((pixel, shade) in listOf(
+        left to 0.35 + 0.65 * max(0.0, -half * adrLight.x + half * adrLight.z),
+        right to 0.35 + 0.65 * max(0.0, half * adrLight.x + half * adrLight.z),
+    )) {
+        val expected = 255.0 * shade
+        assertTrue(
+            pixel.isGrey(pixel[0], 1) && abs(pixel[0] - expected) <= PREDICTION_TOLERANCE,
+            "a patch of the model at 89 N is ${pixel.describe()}, predicted grey ${expected.roundToInt()}",
+        )
+    }
+
+    val refused = kotlin.test.assertFailsWith<RenGException> {
+        fixture.render(plan(ProjectionMode.MERCATOR, Camera(80.0, 20.0, 1.4, 0.0, 0.0)))
+    }
+    assertTrue(
+        refused.code == RenGErrorCode.INVALID_VALUE &&
+            refused.diagnostics.single().fieldName == "mapPosition.latitude",
+        "Mercator must refuse a model at 89 N under mapPosition.latitude, refused ${refused.code} " +
+            refused.diagnostics.map { it.fieldName },
+    )
 }
 
 private const val SWITCH_ZOOM: Double = 6.0

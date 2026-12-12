@@ -12,7 +12,10 @@ import com.rohittp.reng.internal.projection.ResolvedGlobeCamera
 import com.rohittp.reng.internal.projection.cameraRelativeLogicalPosition
 import com.rohittp.reng.internal.projection.globeEastNorthUpBasis
 import com.rohittp.reng.internal.projection.globeMetresToLogicalPixels
+import com.rohittp.reng.internal.projection.isBeyondMercatorLatitude
+import com.rohittp.reng.internal.projection.polarGlobeEastNorthUpBasis
 import com.rohittp.reng.internal.projection.projectGlobe
+import com.rohittp.reng.internal.projection.validateGlobePolarMapPosition
 import com.rohittp.reng.internal.projection.validateMercatorMapPosition
 
 /**
@@ -83,6 +86,14 @@ internal data class GlobePlacement(
  * cross-mode agreement at the camera's own latitude, not a blind spot — and the one place a fixture
  * really is blind is the equator, where every `cos` in sight is 1.
  *
+ * ## A map position reaches the poles (ADR 0103)
+ *
+ * A sphere has no latitude limit, so a map position past Mercator's +/-85.0511 degrees is carried up to
+ * +/-90 under [validateGlobePolarMapPosition] -- the same fields and world-copy bound -- and placed by
+ * [projectGlobe]'s polar branch with [polarGlobeEastNorthUpBasis] for its rotation, the basis that stays
+ * finite at the pole itself. Every position within the limit is judged and placed exactly as before.
+ * `MERCATOR` frames keep refusing it in [resolvePlacement].
+ *
  * ## The one guard that survives, and the one that does not
  *
  * `ScreenProjection`'s globe arm records that a camera-relative position on a sphere is bounded by
@@ -100,7 +111,9 @@ internal fun resolveGlobePlacement(
     camera: ResolvedGlobeCamera,
     limbPlane: GlobeLimbPlane? = camera.limbPlane,
 ): SpatialOutcome<GlobePlacement> {
-    val anchorMercator: MercatorPosition
+    // The anchor's east/north/up basis, for a map-anchored rotation: computed only when one asks for it,
+    // from the anchor's Mercator position -- or, past Mercator's limit (ADR 0103), from its latitude.
+    val anchorBasis: () -> DoubleMatrix3
     val logicalPosition: DoubleVector3
     val drawRegime: DrawRegime
     val screenCompositeZ: Double?
@@ -113,19 +126,28 @@ internal fun resolveGlobePlacement(
                 unwrappedLongitude = placement.position.y,
                 altitudeMetres = placement.position.z,
             )
-            val projectedOutcome = validateMercatorMapPosition(geographicAnchor)
-            if (projectedOutcome is SpatialOutcome.Failure) return projectedOutcome
-            anchorMercator = (projectedOutcome as SpatialOutcome.Success).value
-
             // The globe-fixed position is kept rather than only its camera-relative form, because
             // the horizon test is a plane in the globe-fixed frame and inverting the rotation to get
             // back there would be a second derivation of a transform this file already has.
-            val globeFixedPosition = projectGlobe(
-                mercatorX = anchorMercator.x,
-                mercatorY = anchorMercator.y,
-                altitudeMetres = geographicAnchor.altitudeMetres,
-                radiusLogicalPixels = camera.radiusLogicalPixels,
-            )
+            val globeFixedPosition: DoubleVector3
+            if (isBeyondMercatorLatitude(geographicAnchor.latitude)) {
+                // ADR 0103: a sphere carries a map position up to the poles.
+                validateGlobePolarMapPosition(geographicAnchor)?.let { return it }
+                globeFixedPosition = projectGlobe(geographicAnchor, camera.radiusLogicalPixels)
+                val mercatorX = (geographicAnchor.unwrappedLongitude + 180.0) / 360.0
+                anchorBasis = { polarGlobeEastNorthUpBasis(geographicAnchor.latitude, mercatorX) }
+            } else {
+                val projectedOutcome = validateMercatorMapPosition(geographicAnchor)
+                if (projectedOutcome is SpatialOutcome.Failure) return projectedOutcome
+                val anchorMercator = (projectedOutcome as SpatialOutcome.Success).value
+                globeFixedPosition = projectGlobe(
+                    mercatorX = anchorMercator.x,
+                    mercatorY = anchorMercator.y,
+                    altitudeMetres = geographicAnchor.altitudeMetres,
+                    radiusLogicalPixels = camera.radiusLogicalPixels,
+                )
+                anchorBasis = { globeEastNorthUpBasis(anchorMercator.x, anchorMercator.y) }
+            }
             val cameraRelative = cameraRelativeLogicalPosition(camera, globeFixedPosition)
             if (!isGpuRepresentable(cameraRelative.x) ||
                 !isGpuRepresentable(cameraRelative.y) ||
@@ -148,7 +170,10 @@ internal fun resolveGlobePlacement(
                 return gpuRepresentabilityFailure(DiagnosticField.SCREEN_POSITION_Y)
             }
 
-            anchorMercator = camera.mercatorAnchor
+            // The camera's own basis: the very matrix `globeEastNorthUpBasis(camera.mercatorAnchor)`
+            // returns within Mercator's limit, and the right one past it (ADR 0103), where the
+            // anchor's Mercator `y` is the scale latitude's rather than the camera's.
+            anchorBasis = { DoubleMatrix3.fromColumns(camera.anchorEast, camera.anchorNorth, camera.anchorUp) }
             logicalPosition = DoubleVector3(
                 x = placement.position.x,
                 y = placement.position.y,
@@ -180,8 +205,7 @@ internal fun resolveGlobePlacement(
                 camera.anchorNorth,
                 camera.anchorUp,
             )
-            val anchorBasis = globeEastNorthUpBasis(anchorMercator.x, anchorMercator.y)
-            viewBasis * cameraBasis.transpose() * anchorBasis * localRotation
+            viewBasis * cameraBasis.transpose() * anchorBasis() * localRotation
         }
     }
 

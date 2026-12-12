@@ -50,9 +50,10 @@ class FramePlanningCoreTest {
      *
      * Three inputs, each pinning something a wrong dispatch would break:
      *
-     * - an **invalid camera** must fail with the shared `camera.latitude` diagnostic and route
+     * - an **invalid camera** must fail with the shared `camera.unwrappedLongitude` diagnostic and route
      *   nothing, which is what proves `planGlobeSpatial` runs before `staticResourceTraversal` — the
-     *   ordering guarantee the old refusal was standing in for;
+     *   ordering guarantee the old refusal was standing in for. (It was a camera at latitude 90 until
+     *   ADR 0103 let a globe camera look at the pole; a world copy past 16384 is invalid in both modes);
      * - the **same invalid camera under `MERCATOR`** must fail identically, so the two planners agree
      *   about the domain they share;
      * - a **valid globe camera with a tile budget of one** must fail `RESOURCE_LIMIT_EXCEEDED` at
@@ -67,7 +68,7 @@ class FramePlanningCoreTest {
         val planningCore = planningCore(resolver)
         val globeWithInvalidCamera = framePlan(
             projectionMode = ProjectionMode.GLOBE,
-            camera = Camera(90.0, 0.0, 0.0, 0.0, 0.0),
+            camera = Camera(0.0, 16385.0 * 360.0, 0.0, 0.0, 0.0),
             stickers = listOf(sticker("globe-sticker")),
         )
 
@@ -75,19 +76,19 @@ class FramePlanningCoreTest {
             request(plan = globeWithInvalidCamera, basemapStyle = ResourceLocator("style-document")),
         )
 
-        assertFailure(globeOutcome, RenGErrorCode.INVALID_VALUE, "camera.latitude")
+        assertFailure(globeOutcome, RenGErrorCode.INVALID_VALUE, "camera.unwrappedLongitude")
         assertEquals(emptyList(), resolver.calls)
 
         val mercatorOutcome = planningCore.plan(
             request(
                 plan = framePlan(
-                    camera = Camera(90.0, 0.0, 0.0, 0.0, 0.0),
+                    camera = Camera(0.0, 16385.0 * 360.0, 0.0, 0.0, 0.0),
                     stickers = listOf(sticker("globe-sticker")),
                 ),
                 basemapStyle = ResourceLocator("style-document"),
             ),
         )
-        assertFailure(mercatorOutcome, RenGErrorCode.INVALID_VALUE, "camera.latitude")
+        assertFailure(mercatorOutcome, RenGErrorCode.INVALID_VALUE, "camera.unwrappedLongitude")
 
         // Zoom 4 rather than the plan's default 0, because a globe has no world copies: at zoom 0
         // the whole planet is the single LOD-0 tile and a budget of one admits it, where the same
@@ -151,6 +152,57 @@ class FramePlanningCoreTest {
             planningCore.plan(request(plan = plan(ProjectionMode.MERCATOR))),
             RenGErrorCode.INVALID_VALUE,
             "line.latitude",
+        )
+    }
+
+    /**
+     * ADR 0103, at the planning boundary: a globe camera may look at a pole and a map-anchored sticker or
+     * model may stand past Mercator's limit, while Mercator keeps refusing both -- the camera under
+     * `camera.latitude`, a map position under `mapPosition.latitude` -- and a globe still refuses a
+     * position off the sphere.
+     */
+    @Test
+    fun aGlobeCameraLooksAtThePoleAndCarriesMapPositionsThereWhileMercatorRefusesBoth() {
+        val planningCore = planningCore(RecordingPrivateKeyResolver())
+        fun polarPlacement(latitude: Double) = Placement(
+            positionMode = AnchoringMode.MAP,
+            position = Vector3(latitude, 20.0, 0.0),
+            rotationMode = AnchoringMode.MAP,
+            rotation = Vector3(0.0, 0.0, 0.0),
+            scaleMode = AnchoringMode.MAP,
+            scale = 1.0,
+        )
+        fun plan(mode: ProjectionMode, cameraLatitude: Double, positionLatitude: Double) = framePlan(
+            projectionMode = mode,
+            camera = Camera(cameraLatitude, 0.0, 3.0, 90.0, 0.0),
+            drawBasemap = false,
+            drawLabels = false,
+            stickers = listOf(Sticker(polarPlacement(positionLatitude), ResourceLocator("polar-sticker"))),
+            models = listOf(Model(placement = polarPlacement(positionLatitude), glb = ResourceLocator("polar.glb"))),
+        )
+
+        for (cameraLatitude in listOf(90.0, -88.0, -90.0)) {
+            val planned = planSuccess(
+                planningCore,
+                request(plan = plan(ProjectionMode.GLOBE, cameraLatitude, 89.0)),
+            )
+            assertIs<ResolvedGlobeCamera>(planned.spatialPlan.camera)
+            assertEquals(2, planned.spatialPlan.mapEntries.size)
+        }
+        assertFailure(
+            planningCore.plan(request(plan = plan(ProjectionMode.MERCATOR, 90.0, 0.0))),
+            RenGErrorCode.INVALID_VALUE,
+            "camera.latitude",
+        )
+        assertFailure(
+            planningCore.plan(request(plan = plan(ProjectionMode.MERCATOR, 0.0, 89.0))),
+            RenGErrorCode.INVALID_VALUE,
+            "mapPosition.latitude",
+        )
+        assertFailure(
+            planningCore.plan(request(plan = plan(ProjectionMode.GLOBE, 0.0, 90.5))),
+            RenGErrorCode.INVALID_VALUE,
+            "mapPosition.latitude",
         )
     }
 

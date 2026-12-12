@@ -49,6 +49,20 @@ import com.rohittp.reng.internal.projection.GlobeGroundFootprint
  * `docs/research/2026-08-28-g-globe-rentile-tiles.md` §3.1's "on a globe the two converge" is what
  * that sentence means in code. Emitting a second copy would draw one patch of sphere twice.
  *
+ * ## The polar caps count as part of their row (ADR 0103)
+ *
+ * The globe ground closes each pole with a wedge hung off every top- or bottom-row tile drawn, so a
+ * row tile is kept when its cell **or its wedge** shows visible ground
+ * ([GlobeGroundFootprint.mayAdmitMercatorCellOrCap], [GlobeGroundFootprint.admitsMercatorCellOrCap]).
+ * Before a globe camera could look at a pole this was nearly invisible -- a camera within Mercator's
+ * limit sees the cap's edge and the tile beside it together -- but a camera over the pole sees only cap,
+ * and without its tiles that cap would be the backdrop. The cost is that a camera looking straight at
+ * a pole keeps every row tile at the selected LOD, `2^lod` of them: the default Tile Budget of 512 holds
+ * LOD 9 exactly, so a camera at a pole past zoom 9.5 (LOD 10) fails closed with the usual
+ * `basemap.tileInstances` failure rather than drawing a hole. A camera within Mercator's limit whose
+ * frame showed cap without its tile -- looking over a pole from short of it -- now draws that cap where
+ * it showed the backdrop; every other frame selects exactly the tiles it did.
+ *
  * ## The Tile Budget
  *
  * Unchanged in meaning: over budget is [TileSelectionOutcome.OverBudget] and the caller fails the
@@ -82,7 +96,7 @@ internal fun selectGlobeTiles(
                         tileX = candidate.tileX * 2L + childX,
                         tileY = candidate.tileY * 2L + childY,
                     )
-                    if (footprint.mayAdmitMercatorCell(
+                    if (footprint.mayAdmitMercatorCellOrCap(
                             minimumX = child.tileX.toDouble() / childCount,
                             maximumX = (child.tileX + 1L).toDouble() / childCount,
                             minimumY = child.tileY.toDouble() / childCount,
@@ -107,7 +121,7 @@ internal fun selectGlobeTiles(
 
     val tileCount = 1L shl lod
     val admitted = frontier.filter { candidate ->
-        footprint.admitsMercatorCell(
+        footprint.admitsMercatorCellOrCap(
             minimumX = candidate.tileX.toDouble() / tileCount,
             maximumX = (candidate.tileX + 1L).toDouble() / tileCount,
             minimumY = candidate.tileY.toDouble() / tileCount,

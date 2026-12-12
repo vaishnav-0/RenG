@@ -124,6 +124,12 @@ internal fun projectGeographicPosition(
     camera: ResolvedGlobeCamera,
     position: GeographicPosition,
 ): ScreenProjection {
+    if (isBeyondMercatorLatitude(position.latitude)) {
+        // ADR 0103: a sphere carries a map position up to the poles. A label anchor never lies here --
+        // it comes from a Mercator tile -- but a position the globe places, it also projects.
+        if (validateGlobePolarMapPosition(position) != null) return ScreenProjection.OutsideSupportedDomain
+        return projectCameraRelativeLogicalPosition(camera, globeCameraRelativePosition(camera, position))
+    }
     val projected = validateMercatorMapPosition(position)
     if (projected !is SpatialOutcome.Success) return ScreenProjection.OutsideSupportedDomain
 

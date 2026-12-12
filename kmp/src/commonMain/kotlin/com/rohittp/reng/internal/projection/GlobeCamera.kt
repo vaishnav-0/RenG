@@ -9,12 +9,15 @@ import com.rohittp.reng.internal.planning.SpatialOutcome
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.atanh
+import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.round
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -48,8 +51,9 @@ import kotlin.math.sqrt
  * latitude, so the camera and the ground it looks at come out of one formulation: [anchorUp] *is*
  * [unitSphereDirection] of the camera's own Mercator anchor, and east falls out of it as
  * `normalize(polar x up)` with no trigonometry at all. The pole is the one place that construction
- * degenerates, and Mercator's own +/-85.0511 degree clip -- already applied by
- * [validateMercatorCamera] before this runs -- keeps `cos(latitude)` at or above 0.0862.
+ * degenerates, so it serves only targets within Mercator's +/-85.0511 degree clip, where
+ * `cos(latitude)` is at least 0.0862; a target past it -- a globe camera may look at the pole itself
+ * (ADR 0103) -- takes [polarGlobeEastNorthUpBasis] instead.
  *
  * **The translation is written as a subtraction of [radiusLogicalPixels] from the up component
  * alone**, never as `point - anchorSurfacePoint` in globe-fixed coordinates. Rotating first and
@@ -71,7 +75,7 @@ import kotlin.math.sqrt
  * [resolveMercatorCamera] uses with the plain zoom, so `screenPixelsPerTexel = 2^(effectiveZoom -
  * lod)` continues to hold exactly and a LOD selector needs the substitution and nothing else.
  * **[effectiveZoom] is deliberately not clamped**: it is the true scale exponent and reaches 25.5 at
- * the Mercator clip, while `observeMercatorLod` requires its argument within `0..22`. Coercing it is
+ * the Mercator clip (and holds that value past it, ADR 0103, where the latitude it is taken at is), while `observeMercatorLod` requires its argument within `0..22`. Coercing it is
  * the LOD selector's job, and coercing the *scale* instead would move the picture.
  *
  * ## Unwrapped longitude is inert here, and carried anyway
@@ -169,9 +173,9 @@ internal sealed interface GlobeRayResult {
  *
  * There is no trigonometry here: [unitSphereDirection] gives `up` directly from the Mercator
  * coordinate, east is `normalize(polar x up)` written out, and north is `up x east`. The one
- * degeneracy is the pole, where `cos(latitude)` is zero -- Mercator's own +/-85.0511 degree clip,
- * which [validateMercatorCamera] and [validateMercatorMapPosition] both apply before anything
- * reaches here, keeps it at or above 0.0862.
+ * degeneracy is the pole, where `cos(latitude)` is zero -- so this serves only positions within
+ * Mercator's own +/-85.0511 degree clip, where it is at least 0.0862, and a globe camera target or map
+ * position past it (ADR 0103) takes [polarGlobeEastNorthUpBasis] instead.
  *
  * The columns are `(east, north, up)`, matching [wgs84LocalFrame]'s [Wgs84LocalFrame.basisEastNorthUp]
  * exactly. That agreement is not a coincidence and is worth stating: a geodetic latitude is *defined*
@@ -186,6 +190,33 @@ internal fun globeEastNorthUpBasis(mercatorX: Double, mercatorY: Double): Double
     return DoubleMatrix3.fromColumns(east, up.cross(east), up)
 }
 
+/**
+ * [globeEastNorthUpBasis] for a point **past Mercator's limit** (ADR 0103), which has no Mercator `y`:
+ * `up` is [polarUnitSphereDirection] and `east` is written from the longitude, `(-sin lambda, cos lambda, 0)`
+ * -- the vector [globeEastNorthUpBasis] reaches as `normalize(polar x up)` wherever that is defined -- so
+ * the basis stays orthonormal and finite **at the pole itself**, where `polar x up` vanishes. There the
+ * longitude is what names the frame: `north` is the direction away from the meridian [mercatorX] names,
+ * the limit of that meridian's own north as it climbs. Columns are `(east, north, up)`, as there.
+ */
+internal fun polarGlobeEastNorthUpBasis(latitudeDegrees: Double, mercatorX: Double): DoubleMatrix3 {
+    val up = polarUnitSphereDirection(latitudeDegrees, mercatorX)
+    val longitudeRadians = PI * (2.0 * (mercatorX - floor(mercatorX)) - 1.0)
+    val east = DoubleVector3(-sin(longitudeRadians), cos(longitudeRadians), 0.0)
+    return DoubleMatrix3.fromColumns(east, up.cross(east), up)
+}
+
+/**
+ * The camera a globe frame orbits with.
+ *
+ * **A globe camera may look at any latitude in `[-90, 90]` (ADR 0103).** Within Mercator's limit it is
+ * resolved exactly as it always was. Past the limit the target is validated by
+ * [validateGlobePolarCameraPosition], its basis is [polarGlobeEastNorthUpBasis] at the target's own
+ * latitude, and only the **scale** is taken at [globeScaleLatitude] -- Mercator's limit -- because ADR
+ * 0037's `1 / cos(latitude)` has no value at the pole. So [effectiveZoom], [ResolvedGlobeCamera.worldSizeLogicalPixels]
+ * and the radius hold their value at the limit, and [ResolvedGlobeCamera.mercatorAnchor] is the Mercator
+ * position of that scale latitude: the camera's own `x`, and `y` at the poleward edge, `0` or `1`. On a
+ * globe nothing reads its `y` but the scale; the world copy reads its `x`.
+ */
 internal fun resolveGlobeCamera(
     camera: Camera,
     outputPixelSize: OutputPixelSize,
@@ -195,15 +226,30 @@ internal fun resolveGlobeCamera(
         unwrappedLongitude = camera.unwrappedLongitude,
         altitudeMetres = 0.0,
     )
-    val anchorOutcome = validateMercatorCamera(geographicGroundAnchor)
-    if (anchorOutcome is SpatialOutcome.Failure) return anchorOutcome
-    val mercatorAnchor = (anchorOutcome as SpatialOutcome.Success).value
+    val mercatorAnchor: MercatorPosition
+    val anchorBasis: DoubleMatrix3
+    val cosineLatitude: Double
+    if (isBeyondMercatorLatitude(camera.latitude)) {
+        validateGlobePolarCameraPosition(geographicGroundAnchor)?.let { return it }
+        mercatorAnchor = projectMercator(
+            geographicGroundAnchor.copy(latitude = globeScaleLatitude(camera.latitude)),
+        )
+        anchorBasis = polarGlobeEastNorthUpBasis(camera.latitude, mercatorAnchor.x)
+        // The cosine a camera exactly at the limit computes below, so the scale is continuous there.
+        val scaleUp = unitSphereDirection(mercatorAnchor.x, mercatorAnchor.y)
+        cosineLatitude = hypot(scaleUp.x, scaleUp.y)
+    } else {
+        val anchorOutcome = validateMercatorCamera(geographicGroundAnchor)
+        if (anchorOutcome is SpatialOutcome.Failure) return anchorOutcome
+        mercatorAnchor = (anchorOutcome as SpatialOutcome.Success).value
+        anchorBasis = globeEastNorthUpBasis(mercatorAnchor.x, mercatorAnchor.y)
+        val up = anchorBasis.column(2)
+        cosineLatitude = hypot(up.x, up.y)
+    }
 
-    val anchorBasis = globeEastNorthUpBasis(mercatorAnchor.x, mercatorAnchor.y)
     val anchorEast = anchorBasis.column(0)
     val anchorNorth = anchorBasis.column(1)
     val anchorUp = anchorBasis.column(2)
-    val cosineLatitude = hypot(anchorUp.x, anchorUp.y)
 
     val effectiveZoom = camera.zoom - log2(cosineLatitude)
     val worldSizeLogicalPixels = 512.0 * 2.0.pow(effectiveZoom)

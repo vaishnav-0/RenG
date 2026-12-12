@@ -31,11 +31,14 @@ import kotlin.io.encoding.Base64
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -163,6 +166,9 @@ internal fun runGlobeFrameReadbackSuite(
         failures.run("drawBasemap = false draws nothing") {
             assertDrawBasemapFalseLeavesAGlobeFrameUntouched(fixture)
         }
+        failures.run("a camera at a pole draws the pole where it is") {
+            assertACameraAtAPoleDrawsThePoleWhereItIs(fixture)
+        }
     } finally {
         renderer.close()
         binding.deleteFramebuffers(1, intArrayOf(target))
@@ -203,7 +209,7 @@ private class CollectedGlobeFrameFailures {
     }
 }
 
-private const val GLOBE_FRAME_CASE_COUNT: Int = 5
+private const val GLOBE_FRAME_CASE_COUNT: Int = 6
 
 // ---- case 1: the limb ------------------------------------------------------------------------
 
@@ -653,6 +659,133 @@ private fun assertDrawBasemapFalseLeavesAGlobeFrameUntouched(fixture: GlobeFrame
             frame.asciiMap(),
     )
 }
+
+// ---- case 6: a camera at a pole (ADR 0103) ----------------------------------------------------
+
+/**
+ * **A globe camera looking at a pole, drawn.** Before ADR 0103 every camera here was refused past
+ * Mercator's 85.0511 degrees; now a globe camera may look at the pole itself, and the frame must put the
+ * pole, the polar cap and a sticker standing beside the pole where the arithmetic says.
+ *
+ * At zoom 1.4 the camera's scale is held at the limit's, so the sphere's radius is about 2,490 logical
+ * pixels and the cap -- 4.95 degrees of arc -- reaches about 215 pixels from the pole, past the frame's
+ * 181-pixel corners: at 90 N the frame shows **nothing but cap**, so no tile cell is in view and the
+ * cap is drawn only because its row's tiles are selected for it (ADR 0103's selector change; with the
+ * cell test alone this case fails with backdrop). The LOD stays 1 -- `ceil(1.4 - 0.5)`, and 1.4 is
+ * inside the hysteresis band of a renderer last at LOD 1, which a priming frame makes sure of -- so the
+ * cap carries the LOD-1 top row's colours (north-west red, north-east yellow; the bottom row's blue and
+ * teal for the south), and **the meridian seam 0/180 runs through the pole and splits the cap into two
+ * known colours**: that seam is the feature this case looks for.
+ *
+ * - **The pole.** A ring of 72 samples 30 pixels round the pole's predicted pixel must every one be
+ *   ground (no backdrop: the cap's tiles were selected though no tile cell is in view) and carry the
+ *   colour its own longitude names, read off an independent ray cast ([physicalPixelGlobeRay]); both
+ *   colours must occur, so a ring wholly inside one half cannot pass for the seam.
+ * - **A sticker at 89 degrees**, 90 degrees east of the camera's meridian, must draw at the pixel the
+ *   CPU projection gives, and at 90 N that pixel must be where a hand derivation puts it: `R cos 89`
+ *   from the centre, rotated by the bearing.
+ * - **No NaN at exactly the pole**: 90 N at bearings 0, 90 and 270, and 88 S.
+ * - **Mercator refuses the same camera**, with `camera.latitude`.
+ */
+private fun assertACameraAtAPoleDrawsThePoleWhereItIs(fixture: GlobeFrameFixture) {
+    val longitude = 30.0
+    // The priming frame: whatever LOD an earlier case left the renderer at, zoom 1 brings it to 1.
+    fixture.render(
+        FramePlan(
+            frameIndex = fixture.nextFrameIndex(),
+            camera = globeFrameCamera(),
+            projectionMode = ProjectionMode.GLOBE,
+            drawBasemap = true,
+        ),
+    )
+    for ((latitude, bearing) in listOf(90.0 to 0.0, 90.0 to 90.0, 90.0 to 270.0, -88.0 to 0.0)) {
+        val label = "camera at ($latitude, $longitude), bearing $bearing"
+        val north = latitude > 0.0
+        val camera = Camera(latitude, longitude, POLAR_CASE_ZOOM, bearing, 0.0)
+        val stickerPosition = GeographicPosition(if (north) 89.0 else -89.0, longitude + 90.0, 0.0)
+        val frame = fixture.render(
+            FramePlan(
+                frameIndex = fixture.nextFrameIndex(),
+                camera = camera,
+                projectionMode = ProjectionMode.GLOBE,
+                drawBasemap = true,
+                drawLabels = false,
+                stickers = listOf(mapSticker(stickerPosition, NEAR_STICKER_URL)),
+            ),
+        )
+        val resolved = fixture.globeCamera(camera)
+
+        // The pole, and the cap's seam through it.
+        val pole = fixture.windowPixel(resolved, GeographicPosition(if (north) 90.0 else -90.0, 0.0, 0.0))
+        if (north) {
+            val centre = GLOBE_FRAME_READBACK_PIXELS / 2.0 - 0.5
+            assertTrue(
+                abs(pole.first - centre) < 1e-6 && abs(pole.second - centre) < 1e-6,
+                "$label: the camera's own target is the frame's centre, but the pole projects to $pole",
+            )
+        }
+        val seen = HashSet<String>()
+        for (step in 0 until 72) {
+            val angle = step * 5.0 * PI / 180.0
+            val column = (pole.first + 30.0 * cos(angle)).roundToInt()
+            val row = (pole.second + 30.0 * sin(angle)).roundToInt()
+            val hit = physicalPixelGlobeRay(resolved, column, GLOBE_FRAME_READBACK_PIXELS - 1 - row)
+            assertTrue(hit is GlobeRayResult.Hit, "$label: the ray at ($column, $row) must meet the globe")
+            val sampleLongitude = ((hit as GlobeRayResult.Hit).point.x.let { it - floor(it) }) * 360.0 - 180.0
+            // Skip the samples straddling a seam, where the rasteriser owns which side a pixel is on.
+            if (abs(sampleLongitude) < 8.0 || 180.0 - abs(sampleLongitude) < 8.0) continue
+            val expected = when {
+                north && sampleLongitude < 0.0 -> NORTH_WEST_TILE
+                north -> NORTH_EAST_TILE
+                sampleLongitude < 0.0 -> SOUTH_WEST_TILE
+                else -> SOUTH_EAST_TILE
+            }
+            val observed = frame.colourAt(column, row)
+            assertTrue(
+                observed.isCloseTo(expected),
+                "$label: at ($column, $row), longitude ${sampleLongitude.roundToInt()}, the cap must carry " +
+                    "${expected.describe()} but carries ${observed.describe()}. Frame:\n" + frame.asciiMap(),
+            )
+            seen += expected.describe()
+        }
+        assertEquals(2, seen.size, "$label: the ring must cross the seam, or it says nothing about it")
+
+        // The sticker beside the pole.
+        val predicted = fixture.windowPixel(resolved, stickerPosition)
+        if (north) {
+            val arc = resolved.radiusLogicalPixels * cos(89.0 * PI / 180.0)
+            val bearingRadians = bearing * PI / 180.0
+            val centre = GLOBE_FRAME_READBACK_PIXELS / 2.0 - 0.5
+            val handDerived = Pair(centre + arc * cos(bearingRadians), centre + arc * sin(bearingRadians))
+            assertTrue(
+                hypot(predicted.first - handDerived.first, predicted.second - handDerived.second) < 0.5,
+                "$label: the CPU puts the sticker at $predicted, the hand derivation at $handDerived",
+            )
+        }
+        val drawn = assertNotNull(frame.centroidOf(NEAR_STICKER), "$label: the sticker at 89 degrees drew nothing")
+        assertTrue(drawn.pixels > 150, "$label: the sticker drew only ${drawn.pixels} pixels")
+        assertTrue(
+            hypot(drawn.x - predicted.first, drawn.y - predicted.second) < 1.0,
+            "$label: the sticker drew at (${drawn.x}, ${drawn.y}), predicted $predicted",
+        )
+    }
+
+    val refused = kotlin.test.assertFailsWith<RenGException> {
+        fixture.render(
+            FramePlan(
+                frameIndex = fixture.nextFrameIndex(),
+                camera = Camera(90.0, 30.0, POLAR_CASE_ZOOM, 0.0, 0.0),
+                projectionMode = ProjectionMode.MERCATOR,
+                drawBasemap = true,
+                drawLabels = false,
+            ),
+        )
+    }
+    assertEquals(RenGErrorCode.INVALID_VALUE, refused.code)
+    assertEquals("camera.latitude", refused.diagnostics.single().fieldName)
+}
+
+private const val POLAR_CASE_ZOOM: Double = 1.4
 
 // ---- the harness -----------------------------------------------------------------------------
 

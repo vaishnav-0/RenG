@@ -389,13 +389,14 @@ class CycleBPureCoreContractTest {
         preparation.begin(
             listOf(
                 plan(frameIndex = 4L, stickers = listOf(sticker("alpha"))),
-                // A GLOBE plan whose camera is outside Mercator's latitude clip. It carried no
+                // A GLOBE plan whose camera is outside the world-copy bound. It carried no
                 // camera of its own until Cycle G task 10, when GLOBE stopped being the invalidity:
-                // the mode now reaches `planGlobeSpatial`, which shares the Mercator domain, so the
-                // plan has to be invalid for a reason a globe frame can actually have.
+                // the mode now reaches `planGlobeSpatial`, so the plan has to be invalid for a reason a
+                // globe frame can actually have -- which, since ADR 0103 let a globe camera look at a
+                // pole, is no longer latitude 90.
                 plan(
                     frameIndex = 9L,
-                    camera = Camera(90.0, 0.0, 0.0, 0.0, 0.0),
+                    camera = Camera(0.0, 16385.0 * 360.0, 0.0, 0.0, 0.0),
                     projectionMode = ProjectionMode.GLOBE,
                     stickers = listOf(sticker("beta")),
                 ),

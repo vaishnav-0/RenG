@@ -29,7 +29,9 @@ The view of a **Frame Plan**, with geographic latitude, unwrapped longitude, zoo
 Latitude and longitude are finite degrees; latitude lies in `[-90, 90]`, while longitude preserves the
 selected world copy and is never wrapped or clamped by RenG. `MERCATOR` preparation further requires
 latitude in `[-85.0511287798066, 85.0511287798066]` and a derived world-copy index in
-`[-16384, 16384]`; `copyIndex = floor((unwrappedLongitude + 180) / 360)`.
+`[-16384, 16384]`; `copyIndex = floor((unwrappedLongitude + 180) / 360)`. `GLOBE` preparation requires
+the same world-copy index and accepts every latitude, the poles included (ADR 0103): past Mercator's
+limit the camera still looks where it is told, and only its zoom's scale is taken at the limit (below).
 
 On a globe the winding count is **carried and inert**: a sphere has no seam and no world copies, so a camera
 at longitude 400 sees exactly what one at 40 sees. The turns survive anyway, because they are what makes a
@@ -62,7 +64,9 @@ alternative makes frames *fail* rather than look different; MapLibre ships this 
 matches Mercator at a fixed 45 degrees, stable in the middle and wrong at both ends. The LOD rule in
 **Frame History** is unchanged and shared by both modes: the globe's `1 / cos` scale and a Mercator tile's
 `cos` shrink on the sphere cancel exactly at the camera's own latitude, which is the latitude one per-frame
-LOD is chosen at, so both modes select from the camera's `zoom` and never from the scaled exponent.
+LOD is chosen at, so both modes select from the camera's `zoom` and never from the scaled exponent. Past
+Mercator's limit `1 / cos(latitude)` has no value at the pole, so a globe camera there is scaled as one at
+the limit (ADR 0103): flying over a pole neither zooms in nor stops.
 _Avoid_: Viewport, viewpoint, map camera, view state
 
 **Projection Mode**:
@@ -310,7 +314,9 @@ _Avoid_: Overlay mode, 2D mode, billboard
 Resolution against map space, in which the drawn thing is depth-tested and occluded by the 3D scene.
 A map position's `(x, y, z)` components mean `(latitude degrees, unwrapped longitude degrees, WGS84
 ellipsoidal altitude metres)`. `MERCATOR` preparation applies the **Camera** latitude and world-copy bounds
-to every map position and **Geometry** corner; out-of-domain values fail rather than clamp or wrap. Altitude
+to every map position and **Geometry** corner; out-of-domain values fail rather than clamp or wrap. `GLOBE`
+preparation applies the same to every Geometry corner, and to every map position and **Line** point only the
+world-copy bound and latitude in `[-90, 90]`: a sphere carries those to the poles (ADRs 0099 and 0103). Altitude
 accepts any finite value, but planning rejects values that cannot remain finite through camera-relative Double
 and GPU-bound Float conversion. Those failures report `mapPosition.altitude` or `geometry.altitude`; latitude
 and world-copy failures retain their corresponding latitude or unwrapped-longitude field. Map-anchored

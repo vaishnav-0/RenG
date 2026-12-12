@@ -120,6 +120,24 @@ internal fun unitSphereDirection(mercatorX: Double, mercatorY: Double): DoubleVe
 }
 
 /**
+ * The unit direction of a point at [latitudeDegrees], on [unitSphereDirection]'s axes and with its
+ * longitude taken from [mercatorX] exactly as that function takes it -- for a point **past Mercator's
+ * limit**, which only a globe frame carries (ADRs 0099 and 0103) and which has no Mercator `y` to start
+ * from: the isometric latitude [unitSphereDirection] begins with is unbounded there. At a pole it is
+ * `(0, 0, +-1)` to within `cos(PI / 2)`'s `6e-17`, whatever longitude names it.
+ */
+internal fun polarUnitSphereDirection(latitudeDegrees: Double, mercatorX: Double): DoubleVector3 {
+    val latitudeRadians = latitudeDegrees * PI / 180.0
+    val longitudeRadians = PI * (2.0 * (mercatorX - floor(mercatorX)) - 1.0)
+    val cosineLatitude = cos(latitudeRadians)
+    return DoubleVector3(
+        x = cosineLatitude * cos(longitudeRadians),
+        y = cosineLatitude * sin(longitudeRadians),
+        z = sin(latitudeRadians),
+    )
+}
+
+/**
  * The globe's radius in logical pixels, for a Mercator world of [worldSizeLogicalPixels] on a side.
  *
  * The sphere's equator is as long as the Mercator world is wide, so `2 * PI * R = worldSize`. What
@@ -172,10 +190,20 @@ internal fun projectGlobe(
  * Composes [projectMercator] rather than restating it, so the globe re-projects exactly the
  * coordinates the basemap tiles are cut in and the two cannot disagree about where a latitude is.
  * It does **not** validate: [position] is expected to have passed [validateMercatorMapPosition] or a
- * sibling already, and an unvalidated latitude beyond the Mercator clip trips
- * [unitSphereDirection]'s domain requirement rather than returning a plausible wrong answer.
+ * sibling already. A latitude past Mercator's limit -- which on a globe frame only
+ * [validateGlobePolarMapPosition] or a sibling admits, up to the poles (ADR 0103) -- takes its direction
+ * from [polarUnitSphereDirection]; every other position is placed exactly as before.
  */
 internal fun projectGlobe(position: GeographicPosition, radiusLogicalPixels: Double): DoubleVector3 {
+    if (isBeyondMercatorLatitude(position.latitude)) {
+        // ADR 0103: past Mercator's limit there is no Mercator `y`, so the direction comes from the
+        // latitude itself; the radial term is the one below, unchanged. A latitude off the sphere is
+        // still refused rather than placed: nothing validated reaches here with one.
+        require(position.latitude <= 90.0 && position.latitude >= -90.0) { "latitude is off the sphere" }
+        val direction = polarUnitSphereDirection(position.latitude, (position.unwrappedLongitude + 180.0) / 360.0)
+        return direction *
+            (radiusLogicalPixels + position.altitudeMetres * globeMetresToLogicalPixels(radiusLogicalPixels))
+    }
     val mercator = projectMercator(position)
     return projectGlobe(
         mercatorX = mercator.x,

@@ -86,20 +86,59 @@ internal fun validateMercatorLinePosition(position: GeographicPosition): Spatial
  * when it is carried. Every point within Mercator's limit is still checked by
  * [validateMercatorLinePosition], so no point a globe frame accepted before is judged differently.
  */
-internal fun validateGlobePolarLinePosition(position: GeographicPosition): SpatialOutcome.Failure? {
+internal fun validateGlobePolarLinePosition(position: GeographicPosition): SpatialOutcome.Failure? =
+    validateGlobePolarPosition(position, MercatorPositionFields.Line)
+
+/**
+ * A globe **camera** target past Mercator's limit (ADR 0103): carried up to the poles under the camera's
+ * own fields and [validateMercatorCamera]'s world-copy bound, exactly as a polar `Line3D` point is. A target
+ * within the limit is still judged by [validateMercatorCamera] alone, so no camera a globe frame accepted
+ * before is judged differently; a `MERCATOR` frame never reaches this.
+ */
+internal fun validateGlobePolarCameraPosition(position: GeographicPosition): SpatialOutcome.Failure? =
+    validateGlobePolarPosition(position.copy(altitudeMetres = 0.0), MercatorPositionFields.Camera)
+
+/**
+ * A **map position** -- a map-anchored sticker or model -- on a globe frame past Mercator's limit (ADR
+ * 0103), under [validateMercatorMapPosition]'s fields and world-copy bound. As for the camera, a position
+ * within the limit is still judged by [validateMercatorMapPosition] alone.
+ */
+internal fun validateGlobePolarMapPosition(position: GeographicPosition): SpatialOutcome.Failure? =
+    validateGlobePolarPosition(position, MercatorPositionFields.MapPosition)
+
+private fun validateGlobePolarPosition(
+    position: GeographicPosition,
+    fields: MercatorPositionFields,
+): SpatialOutcome.Failure? {
     if (!position.latitude.isFinite() || position.latitude < -90.0 || position.latitude > 90.0) {
-        return invalidMercatorValue(DiagnosticField.LINE_LATITUDE)
+        return invalidMercatorValue(fields.latitude)
     }
-    if (!position.unwrappedLongitude.isFinite()) return invalidMercatorValue(DiagnosticField.LINE_UNWRAPPED_LONGITUDE)
+    if (!position.unwrappedLongitude.isFinite()) return invalidMercatorValue(fields.unwrappedLongitude)
     val copyIndex = mercatorCopyIndex(position.unwrappedLongitude)
     if (copyIndex < MINIMUM_MERCATOR_COPY_INDEX || copyIndex > MAXIMUM_MERCATOR_COPY_INDEX) {
-        return invalidMercatorValue(DiagnosticField.LINE_UNWRAPPED_LONGITUDE)
+        return invalidMercatorValue(fields.unwrappedLongitude)
     }
-    if (!position.altitudeMetres.isFinite()) return invalidMercatorValue(DiagnosticField.LINE_ALTITUDE)
+    if (!position.altitudeMetres.isFinite()) return invalidMercatorValue(requireNotNull(fields.altitude))
     return null
 }
 
-/** Whether [latitude] lies past Mercator's limit, where only a globe frame carries a `Line3D` point. */
+/**
+ * The latitude a globe derives its **scale** from (ADR 0103): the camera's own, held at Mercator's limit
+ * beyond it. A globe is sized so its ground scale at the camera's latitude matches Mercator's (ADR 0037),
+ * and that factor, `1 / cos(latitude)`, has no value at a pole; past the limit the scale keeps the value
+ * it has at the limit, so a camera that flies over a pole neither zooms in nor stops. Inside the limit
+ * this is the identity.
+ */
+internal fun globeScaleLatitude(latitude: Double): Double =
+    if (isBeyondMercatorLatitude(latitude)) {
+        latitude.coerceIn(-MERCATOR_MAXIMUM_LATITUDE_DEGREES, MERCATOR_MAXIMUM_LATITUDE_DEGREES)
+    } else {
+        latitude
+    }
+
+/** Whether [latitude] lies past Mercator's limit, where only a globe frame carries a camera target, a map
+ * position or a `Line3D` point (ADRs 0099 and 0103). `false` for a non-finite latitude, which the ordinary
+ * Mercator check refuses. */
 internal fun isBeyondMercatorLatitude(latitude: Double): Boolean =
     latitude < -MERCATOR_MAXIMUM_LATITUDE_DEGREES || latitude > MERCATOR_MAXIMUM_LATITUDE_DEGREES
 

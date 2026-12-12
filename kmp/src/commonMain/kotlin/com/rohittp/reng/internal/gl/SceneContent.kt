@@ -31,6 +31,7 @@ import com.rohittp.reng.internal.planning.SpatialOutcome
 import com.rohittp.reng.internal.planning.resolveBasemapTileQuad
 import com.rohittp.reng.internal.planning.resolveGlobePlacement
 import com.rohittp.reng.internal.planning.resolvePlacement
+import com.rohittp.reng.internal.projection.MERCATOR_MAXIMUM_LATITUDE_DEGREES
 import com.rohittp.reng.internal.projection.ResolvedFrameCamera
 import com.rohittp.reng.internal.projection.ResolvedGlobeCamera
 import com.rohittp.reng.internal.projection.ResolvedMercatorCamera
@@ -1473,8 +1474,13 @@ internal class SceneContent(
     private fun groundResolved(placement: Placement): Placement {
         if (placement.altitudeMode != AltitudeMode.GROUND_RELATIVE) return placement
         val surface = groundSurface ?: return placement
+        // A globe map position past Mercator's limit (ADR 0103) reads the ground at the limit, the row a
+        // globe's polar cap carries its DEM from (ADR 0094), as a polar `Line3D` point does; within the
+        // limit the coercion is the identity, and a Mercator frame never carries such a position.
+        val groundLatitude =
+            placement.position.x.coerceIn(-MERCATOR_MAXIMUM_LATITUDE_DEGREES, MERCATOR_MAXIMUM_LATITUDE_DEGREES)
         val metres = surface.elevationMetresBeneath(
-            latitude = placement.position.x,
+            latitude = groundLatitude,
             unwrappedLongitude = placement.position.y,
             cellsPerTileSide = frameGroundCells,
         ) ?: return placement

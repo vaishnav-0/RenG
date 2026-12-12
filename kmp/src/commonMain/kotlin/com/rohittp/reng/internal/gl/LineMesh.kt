@@ -18,6 +18,7 @@ import com.rohittp.reng.internal.projection.WGS84_SEMI_MAJOR_AXIS_METRES
 import com.rohittp.reng.internal.projection.WORLD_CIRCUMFERENCE_METRES
 import com.rohittp.reng.internal.projection.cameraRelativeLogicalPosition
 import com.rohittp.reng.internal.projection.globeMetresToLogicalPixels
+import com.rohittp.reng.internal.projection.polarUnitSphereDirection
 import com.rohittp.reng.internal.projection.unitSphereDirection
 import com.rohittp.reng.internal.projection.MERCATOR_MAXIMUM_LATITUDE_DEGREES
 import com.rohittp.reng.internal.projection.isBeyondMercatorLatitude
@@ -27,7 +28,6 @@ import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -206,7 +206,7 @@ internal fun lineMesh(
             }
             val directions = declared.indices.map {
                 if (polar[it]) {
-                    polarUnitDirection(declared[it].x, mercatorX[it])
+                    polarUnitSphereDirection(declared[it].x, mercatorX[it])
                 } else {
                     unitSphereDirection(mercatorX[it], mercatorY[it])
                 }
@@ -308,23 +308,6 @@ internal fun horizonClearance(position: DoubleVector3, eye: DoubleVector3, radiu
 }
 
 /** A point on the sphere of the WGS84 equatorial radius plus [altitude], centred on the planet, in metres. */
-/**
- * The unit direction of a point at [latitudeDegrees] on [unitSphereDirection]'s axes, with its longitude
- * taken from [mercatorX] exactly as that function takes it. For a point past Mercator's limit, where the
- * isometric latitude [unitSphereDirection] starts from is unbounded; at the poles themselves it is
- * `(0, 0, +-1)` whatever the longitude.
- */
-private fun polarUnitDirection(latitudeDegrees: Double, mercatorX: Double): DoubleVector3 {
-    val latitudeRadians = latitudeDegrees * PI / 180.0
-    val longitudeRadians = PI * (2.0 * (mercatorX - floor(mercatorX)) - 1.0)
-    val cosineLatitude = cos(latitudeRadians)
-    return DoubleVector3(
-        x = cosineLatitude * cos(longitudeRadians),
-        y = cosineLatitude * sin(longitudeRadians),
-        z = sin(latitudeRadians),
-    )
-}
-
 private fun sphereCentredPosition(latitude: Double, longitude: Double, altitude: Double): DoubleVector3 {
     val phi = latitude * PI / 180.0
     val lambda = longitude * PI / 180.0

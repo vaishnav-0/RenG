@@ -167,7 +167,8 @@ class GlobeTileSelectorTest {
             val scanned = HashSet<Pair<Int, Int>>()
             for (tileY in 0 until tileCount) {
                 for (tileX in 0 until tileCount) {
-                    val admitted = footprint.admitsMercatorCell(
+                    // ADR 0103: a row tile is kept for its polar cap too, so the scan asks the same question.
+                    val admitted = footprint.admitsMercatorCellOrCap(
                         minimumX = tileX.toDouble() / tileCount,
                         maximumX = (tileX + 1).toDouble() / tileCount,
                         minimumY = tileY.toDouble() / tileCount,
@@ -281,6 +282,39 @@ class GlobeTileSelectorTest {
             "a southern row must be far narrower, or the case does not discriminate",
         )
         assertTrue(selection.all { it.instanceCopy == 0 }, "a wrapped row is still not a world copy")
+    }
+
+    /**
+     * ADR 0103: a camera looking straight down at a pole sees only polar cap, and the cap is drawn from
+     * the row tiles it hangs off -- so every column of that row is selected, and nothing else, where the
+     * cell test alone selects nothing at all and leaves the cap to the backdrop. North and south alike.
+     */
+    @Test
+    fun aCameraAtThePoleSelectsTheWholeRowItsCapHangsFrom() {
+        // Zoom 6 in the 960x540 harness frame: the cap's edge is ~5,200 logical pixels from the pole,
+        // so the frame shows nothing but cap.
+        val zoom = 6.0
+        val lod = observeMercatorLod(zoom, previousSelectedLod = null).selectedLod
+        val tileCount = 1 shl lod
+        for ((latitude, row) in listOf(90.0 to 0, -90.0 to tileCount - 1)) {
+            val selection = globeSelection(HARNESS_SIZE, latitude = latitude, zoom = zoom, longitude = 20.0, lod = lod)
+
+            assertEquals(
+                (0 until tileCount).map { row to it }.toSet(),
+                selection.map { it.tileY to it.canonicalX }.toSet(),
+                "latitude $latitude",
+            )
+            val camera = (resolveGlobeCamera(Camera(latitude, 20.0, zoom, 0.0, 0.0), HARNESS_SIZE) as SpatialOutcome.Success)
+                .value
+            val footprint = globeGroundFootprint(camera)
+            val step = 1.0 / tileCount
+            assertTrue(
+                (0 until tileCount).none { x ->
+                    footprint.admitsMercatorCell(x * step, (x + 1) * step, row * step, (row + 1) * step)
+                },
+                "the cells alone show no ground at latitude $latitude, so the cap is what selects them",
+            )
+        }
     }
 
     /** Over budget refuses the frame; it never silently drops a tile. */

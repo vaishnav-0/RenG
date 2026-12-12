@@ -21,6 +21,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.sin
@@ -28,6 +29,7 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -471,10 +473,18 @@ class GlobePlacementResolverTest {
 
         assertFailure(
             resolveGlobePlacement(
-                placement(positionMode = AnchoringMode.MAP, position = Vector3(86.0, 0.0, 0.0)),
+                // ADR 0103: a globe carries a map position to the poles, so only one off the sphere fails.
+                placement(positionMode = AnchoringMode.MAP, position = Vector3(90.5, 0.0, 0.0)),
                 camera,
             ),
             "mapPosition.latitude",
+        )
+        assertFailure(
+            resolveGlobePlacement(
+                placement(positionMode = AnchoringMode.MAP, position = Vector3(89.0, 16385.0 * 360.0, 0.0)),
+                camera,
+            ),
+            "mapPosition.unwrappedLongitude",
         )
         assertFailure(
             resolveGlobePlacement(
@@ -511,6 +521,52 @@ class GlobePlacementResolverTest {
             ),
             "placement.scale",
         )
+    }
+
+    /**
+     * ADR 0103: past Mercator's limit a map position is carried to the poles. A camera looking at the
+     * pole has the pole at its own origin; a model standing at the pole, map-rotated, keeps a finite
+     * orthonormal rotation at every bearing; and one at 89 degrees sits on the sphere where the
+     * arithmetic puts it, which is a distance from the pole of one degree of arc.
+     */
+    @Test
+    fun aMapPositionPastTheLimitIsCarriedUpToThePoles() {
+        for (bearing in listOf(0.0, 90.0, 270.0)) {
+            val camera = globeCamera(90.0, 37.0, 3.0, bearing = bearing)
+            val atThePole = assertIs<SpatialOutcome.Success<GlobePlacement>>(
+                resolveGlobePlacement(
+                    placement(
+                        positionMode = AnchoringMode.MAP,
+                        position = Vector3(90.0, -120.0, 0.0),
+                        rotation = Vector3(10.0, 20.0, 30.0),
+                    ),
+                    camera,
+                ),
+            ).value
+            assertFalse(atThePole.beyondHorizon)
+            val origin = atThePole.placement.logicalPosition
+            assertTrue(abs(origin.x) < 1e-6 && abs(origin.y) < 1e-6 && abs(origin.z) < 1e-6, "bearing $bearing: $origin")
+            val rotation = atThePole.placement.directionTransform
+            val product = rotation * rotation.transpose()
+            for (row in 0..2) {
+                for (column in 0..2) {
+                    val expected = if (row == column) 1.0 else 0.0
+                    assertTrue(abs(product[row, column] - expected) < 1e-9, "bearing $bearing: not orthonormal")
+                }
+            }
+
+            val oneDegreeAway = assertIs<SpatialOutcome.Success<GlobePlacement>>(
+                resolveGlobePlacement(
+                    placement(positionMode = AnchoringMode.MAP, position = Vector3(89.0, 37.0, 0.0)),
+                    camera,
+                ),
+            ).value.placement.logicalPosition
+            val arc = camera.radiusLogicalPixels * sin(PI / 180.0)
+            assertTrue(abs(hypot(oneDegreeAway.x, oneDegreeAway.y) - arc) < 1e-6 * arc, "bearing $bearing")
+            // At the pole the camera's north points away from its own meridian (37), so a point down
+            // that meridian lies due south of the pole on the ground.
+            assertTrue(abs(oneDegreeAway.x) < 1e-6 * arc && oneDegreeAway.y < 0.0, "bearing $bearing: $oneDegreeAway")
+        }
     }
 
     private fun placement(

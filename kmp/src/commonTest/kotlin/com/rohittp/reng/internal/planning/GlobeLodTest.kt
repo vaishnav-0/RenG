@@ -12,6 +12,7 @@ import kotlin.math.abs
 import kotlin.math.asinh
 import kotlin.math.atan
 import kotlin.math.cos
+import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sinh
@@ -84,12 +85,26 @@ class GlobeLodTest {
         assertFailsWith<IllegalArgumentException> { observeMercatorLod(extreme, null) }
     }
 
+    /**
+     * ADR 0103: a globe camera may look past Mercator's limit, and there the scale holds the value it has
+     * at the limit -- `1 / cos` has none at the pole -- rather than refusing or growing without bound.
+     * Within the limit nothing moves. Only a latitude off the sphere, or a non-finite input, is refused.
+     */
     @Test
-    fun latitudeMatchedZoomRefusesLatitudesMercatorPlanningWouldHaveRefusedFirst() {
-        assertFailsWith<IllegalArgumentException> {
-            latitudeMatchedGlobeZoom(6.0, MERCATOR_MAXIMUM_LATITUDE_DEGREES + 1e-9)
+    fun latitudeMatchedZoomHoldsItsLimitValuePastMercatorsLatitude() {
+        val atTheLimit = latitudeMatchedGlobeZoom(6.0, MERCATOR_MAXIMUM_LATITUDE_DEGREES)
+        for (latitude in listOf(MERCATOR_MAXIMUM_LATITUDE_DEGREES + 1e-9, 88.0, 89.999, 90.0)) {
+            assertEquals(atTheLimit, latitudeMatchedGlobeZoom(6.0, latitude), "north, $latitude")
+            assertEquals(atTheLimit, latitudeMatchedGlobeZoom(6.0, -latitude), "south, $latitude")
         }
-        assertFailsWith<IllegalArgumentException> { latitudeMatchedGlobeZoom(6.0, 90.0) }
+        assertEquals(
+            BASEMAP_TILE_TEXELS * 2.0.pow(6.0 - 3),
+            basemapTileSideLogicalPixels(ProjectionMode.GLOBE, 6.0, 90.0, 3),
+            1e-6,
+            "G1's cancellation holds at the pole too, because both factors are taken at the limit",
+        )
+        assertEquals(6.0 - log2(cos(60.0 * PI / 180.0)), latitudeMatchedGlobeZoom(6.0, 60.0))
+        assertFailsWith<IllegalArgumentException> { latitudeMatchedGlobeZoom(6.0, 90.0 + 1e-9) }
         assertFailsWith<IllegalArgumentException> { latitudeMatchedGlobeZoom(6.0, Double.NaN) }
         assertFailsWith<IllegalArgumentException> { latitudeMatchedGlobeZoom(Double.NaN, 82.0) }
         assertEquals(

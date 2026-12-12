@@ -141,3 +141,7 @@ over the north pole and down the antimeridian draws through the pixel the pole p
 (710 pixels on both Apple rasterisers), and the identical plan under Mercator fails with `INVALID_VALUE` naming
 `line.latitude`. `LineMeshTest` and `FramePlanningCoreTest` cover the same at the mesh and the planning
 boundary, and `DiagnosticsAndFailuresTest`'s table grows by the four line shapes.
+
+ADR 0103 extends the same reach to a globe frame's camera and its map-anchored stickers and models, and moves
+the polar direction this amendment introduced to `polarUnitSphereDirection`, where the camera, placements and
+lines share it.

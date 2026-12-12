@@ -385,8 +385,12 @@ class GlobeProjectionTest {
             }
         }
 
-        assertFailsWith<IllegalArgumentException>("an unvalidated pole must be refused") {
-            projectGlobe(GeographicPosition(90.0, 11.3, 0.0), 1.0)
+        // ADR 0103: a pole is a place on a sphere, so the geographic chain places it there now; only a
+        // latitude off the sphere is refused.
+        val pole = projectGlobe(GeographicPosition(90.0, 11.3, 0.0), 1.0)
+        assertTrue(abs(pole.x) < 1.0e-15 && abs(pole.y) < 1.0e-15 && abs(pole.z - 1.0) < 1.0e-15, "the pole must be (0, 0, 1): $pole")
+        assertFailsWith<IllegalArgumentException>("a latitude off the sphere must be refused") {
+            projectGlobe(GeographicPosition(90.5, 11.3, 0.0), 1.0)
         }
 
         for (y in listOf(0.0, 1.0e-12, 0.3183, 1.0 - 1.0e-12, 1.0)) {

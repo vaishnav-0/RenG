@@ -147,3 +147,11 @@ in the last zoom level or so of the supported range.
 Reversing this is compatible and cheap if it ever matters: a handover is additive, and nothing in the
 public API forecloses it. What must not happen quietly is the *third* option — shipping a tuned constant
 that transitions at some hand-picked zoom without measuring it — which this record exists to prevent.
+
+## Amendment, 2026-12-12 -- past Mercator's limit the scale holds (ADR 0103)
+
+A globe camera may now look at any latitude in `[-90, 90]`. The convention is unchanged within Mercator's
+±85.0511°; past it, `z_eff` is taken at the latitude held to the limit, so a camera over a pole is scaled as
+one at the limit -- `1 / cos` has no value at the pole, and an unclamped one would zoom without bound as the
+camera approached it. The LOD rule still reads the camera's `zoom`, and G1's cancellation still holds, because
+both of its factors are taken at the same clamped latitude.
