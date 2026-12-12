@@ -1406,14 +1406,33 @@ public final class com/rohittp/reng/WaterMask$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
-public final class com/rohittp/reng/WaterTreatment {
-	public static final field Companion Lcom/rohittp/reng/WaterTreatment$Companion;
+public final class com/rohittp/reng/WaterShallows {
+	public static final field Companion Lcom/rohittp/reng/WaterShallows$Companion;
 	public fun <init> (FFFF)V
-	public synthetic fun <init> (FFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBlue ()F
+	public final fun getDepthMetres ()F
 	public final fun getGreen ()F
 	public final fun getRed ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/rohittp/reng/WaterShallows$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/rohittp/reng/WaterTreatment {
+	public static final field Companion Lcom/rohittp/reng/WaterTreatment$Companion;
+	public static final field DEFAULT_DETAIL F
+	public fun <init> (FFFFFLcom/rohittp/reng/WaterShallows;)V
+	public synthetic fun <init> (FFFFFLcom/rohittp/reng/WaterShallows;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBlue ()F
+	public final fun getDetail ()F
+	public final fun getGreen ()F
+	public final fun getRed ()F
+	public final fun getShallows ()Lcom/rohittp/reng/WaterShallows;
 	public final fun getStrength ()F
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;

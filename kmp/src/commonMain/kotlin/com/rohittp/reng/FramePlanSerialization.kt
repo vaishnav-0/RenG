@@ -398,6 +398,8 @@ private class WaterTreatmentSurrogate(
     @SerialName("green") val green: Float,
     @SerialName("blue") val blue: Float,
     @SerialName("strength") val strength: Float = 1f,
+    @SerialName("detail") val detail: Float = WaterTreatment.DEFAULT_DETAIL,
+    @SerialName("shallows") val shallows: WaterShallows? = null,
 )
 
 internal object WaterTreatmentSerializer : KSerializer<WaterTreatment> {
@@ -406,12 +408,36 @@ internal object WaterTreatmentSerializer : KSerializer<WaterTreatment> {
     override fun serialize(encoder: Encoder, value: WaterTreatment) {
         encoder.encodeSerializableValue(
             delegate,
-            WaterTreatmentSurrogate(value.red, value.green, value.blue, value.strength),
+            WaterTreatmentSurrogate(value.red, value.green, value.blue, value.strength, value.detail, value.shallows),
         )
     }
     override fun deserialize(decoder: Decoder): WaterTreatment {
         val it = decoder.decodeSerializableValue(delegate)
-        return WaterTreatment(it.red, it.green, it.blue, it.strength)
+        return WaterTreatment(it.red, it.green, it.blue, it.strength, it.detail, it.shallows)
+    }
+}
+
+@Serializable
+@SerialName("WaterShallows")
+private class WaterShallowsSurrogate(
+    @SerialName("red") val red: Float,
+    @SerialName("green") val green: Float,
+    @SerialName("blue") val blue: Float,
+    @SerialName("depthMetres") val depthMetres: Float,
+)
+
+internal object WaterShallowsSerializer : KSerializer<WaterShallows> {
+    private val delegate = WaterShallowsSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: WaterShallows) {
+        encoder.encodeSerializableValue(
+            delegate,
+            WaterShallowsSurrogate(value.red, value.green, value.blue, value.depthMetres),
+        )
+    }
+    override fun deserialize(decoder: Decoder): WaterShallows {
+        val it = decoder.decodeSerializableValue(delegate)
+        return WaterShallows(it.red, it.green, it.blue, it.depthMetres)
     }
 }
 

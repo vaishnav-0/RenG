@@ -944,6 +944,7 @@ private fun terrainGroundShaderPair(terrainShading: Boolean, treatment: GroundTr
         unshadedFragment = MERCATOR_GROUND_FRAGMENT_SOURCE,
         geometricNormal = MERCATOR_GROUND_UP_GLSL,
         lightNormal = if (terrainShading) "rengGroundNormalEnu" else MERCATOR_GROUND_UP_GLSL,
+        demGrid = "rengGroundGrid",
     )
 
 private fun buildGroundPipeline(
@@ -1246,6 +1247,7 @@ internal fun ensureGroundMixedPrograms(
         unshadedFragment = MERCATOR_GROUND_MIXED_FRAGMENT_SOURCE,
         geometricNormal = MERCATOR_GROUND_UP_GLSL,
         lightNormal = if (pipeline.terrainShading) "rengGroundNormalEnu" else MERCATOR_GROUND_UP_GLSL,
+        demGrid = "rengGroundGrid",
     )
     val terrainMixedKey = deriver.internalPipeline(
         role = InternalPipelineRole.GROUND_MIXED,

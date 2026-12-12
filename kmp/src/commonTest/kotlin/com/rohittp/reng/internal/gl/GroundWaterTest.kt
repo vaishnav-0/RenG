@@ -1,6 +1,7 @@
 package com.rohittp.reng.internal.gl
 
 import com.rohittp.reng.ShaderPair
+import com.rohittp.reng.WaterShallows
 import com.rohittp.reng.WaterTreatment
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -67,6 +68,57 @@ class GroundWaterTest {
     }
 
     @Test
+    fun aFlatWateredProgramReadsDetailButNoDepth() {
+        val watered = pair(GroundTreatment.LIT_WATER)
+        assertTrue("uniform float $GROUND_WATER_DETAIL_UNIFORM_NAME;" in watered.fragmentSource)
+        assertFalse(GROUND_WATER_SHALLOWS_UNIFORM_NAME in watered.fragmentSource, "a flat tile has no depth")
+        assertFalse(GROUND_WATER_DEPTH_VARYING_NAME in watered.fragmentSource)
+        assertFalse(GROUND_WATER_DEPTH_VARYING_NAME in watered.vertexSource)
+    }
+
+    @Test
+    fun aDisplacingWateredProgramCarriesTheUnflooredDepthFromItsDemGrid() {
+        val displacing = ShaderPair(
+            "#version 300 es\nin vec2 g;\n" + GROUND_ELEVATION_SOURCE +
+                "void main() {\n    vec2 rengGroundTileUv = g;\n    float h = rengGroundElevationMetres(g);\n}\n",
+            shadedFragment,
+        )
+        for (treatment in listOf(GroundTreatment.WATER, GroundTreatment.LIT_WATER)) {
+            val watered = treatedGroundShaderPair(
+                treatment = treatment,
+                plain = displacing,
+                unshadedFragment = unshadedFragment,
+                geometricNormal = "vec3(0.0, 0.0, 1.0)",
+                lightNormal = "vec3(0.0, 0.0, 1.0)",
+                demGrid = "g",
+            )
+            assertTrue(
+                watered.vertexSource.trimEnd().endsWith("$GROUND_WATER_DEPTH_VARYING_NAME = rengGroundWaterDepthMetres(g);\n}"),
+                "$treatment: the depth must be written last, from the DEM grid",
+            )
+            assertTrue("in float $GROUND_WATER_DEPTH_VARYING_NAME;" in watered.fragmentSource, "$treatment")
+            assertTrue("uniform vec4 $GROUND_WATER_SHALLOWS_UNIFORM_NAME;" in watered.fragmentSource, "$treatment")
+            assertFalse("rengGroundDemFloor" in GROUND_WATER_DEPTH_VERTEX_GLSL, "the depth is read before the floor")
+        }
+        assertFailsWith<IllegalArgumentException>("a flat stage has no DEM to read a depth from") {
+            wateredGroundVertexSource(vertex, demGrid = "a")
+        }
+    }
+
+    @Test
+    fun theDepthReadsTheTexelTheElevationReads() {
+        for (line in listOf(
+            "    vec2 centre = (floor(source * interior) + 1.5) / (interior + 2.0);\n",
+            "    vec3 channels = textureLod(rengGroundDem, centre, 0.0).rgb;\n",
+            "        mix(rengGroundDemWindow.x, rengGroundDemWindow.y, grid.x),\n",
+            "        mix(rengGroundDemWindow.z, rengGroundDemWindow.w, grid.y));\n",
+        )) {
+            assertTrue(line in GROUND_ELEVATION_SOURCE && line in GROUND_WATER_DEPTH_VERTEX_GLSL, "both must read: $line")
+        }
+        assertTrue(GROUND_ELEVATION_FUNCTION_DECLARATION in GROUND_ELEVATION_SOURCE)
+    }
+
+    @Test
     fun aVertexStageWithoutTheTileCoordinateIsRefused() {
         assertFailsWith<IllegalArgumentException> {
             wateredGroundVertexSource("void main() {\n    gl_Position = vec4(0.0);\n}\n")
@@ -80,6 +132,13 @@ class GroundWaterTest {
             floatArrayOf(0.1f, 0.2f, 0.3f, 0.4f),
             GroundWaterFrame.of(WaterTreatment(0.1f, 0.2f, 0.3f, 0.4f)).tint,
         )
+        assertEquals(1f, GroundWaterFrame.of(null).detail, "no treatment keeps ADR 0098's 2Y")
+        assertContentEquals(FloatArray(4), GroundWaterFrame.of(WaterTreatment(0.1f, 0.2f, 0.3f)).shallows)
+        val shaped = GroundWaterFrame.of(
+            WaterTreatment(0.1f, 0.2f, 0.3f, 0.4f, detail = 0.25f, shallows = WaterShallows(0.5f, 0.6f, 0.7f, 800f)),
+        )
+        assertEquals(0.25f, shaped.detail)
+        assertContentEquals(floatArrayOf(0.5f, 0.6f, 0.7f, 800f), shaped.shallows)
     }
 
     @Test

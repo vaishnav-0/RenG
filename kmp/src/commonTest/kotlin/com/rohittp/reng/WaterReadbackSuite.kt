@@ -76,6 +76,7 @@ internal fun runWaterReadbackSuite(
                 ResourceLocator(MASK_STYLE_URL),
                 ResourceLocator(RED_STYLE_URL),
                 ResourceLocator(BROKEN_MASK_STYLE_URL),
+                ResourceLocator(TERRAIN_GREY_STYLE_URL),
             ),
             diagnosticSink = DiagnosticSink { diagnostic -> diagnosticsLock.withLock { diagnostics += diagnostic } },
         ),
@@ -114,6 +115,8 @@ internal fun runWaterReadbackSuite(
         case("a fade removes the glint but keeps the tint") { assertFadeKeepsTheTint(fixture) }
         case("a tile with no mask draws dry and is reported") { assertMissingMaskTileDrawsDry(fixture) }
         case("a mask and an ADR 0086 blend draw in one frame") { assertMaskWithBlend(fixture) }
+        case("detail zero draws the flat tint, and half detail keeps half the imagery's modulation") { assertDetailFlattensTheImagery(fixture) }
+        case("shallows colour the water by its unfloored DEM depth, and only on terrain") { assertShallowsFollowTheDepth(fixture) }
     } finally {
         renderer.close()
         binding.deleteFramebuffers(1, intArrayOf(target))
@@ -128,7 +131,7 @@ internal fun runWaterReadbackSuite(
 /** 256, as `LightingReadbackSuite` explains: the zoom-1 globe is a disc inscribed in it. */
 internal const val WATER_READBACK_PIXELS: Int = 256
 
-private const val WATER_CASE_COUNT: Int = 7
+private const val WATER_CASE_COUNT: Int = 9
 
 /** The basemap's grey, and therefore every untreated, unlit ground pixel. */
 private const val GREY: Int = 128
@@ -384,6 +387,106 @@ private fun assertMaskWithBlend(fixture: WaterFixture) {
     assertTrue(water >= 40 && land >= 40, "the camera must see both water and land: $water water, $land land samples")
 }
 
+/**
+ * ADR 0107's detail, over the red basemap, whose luminance is far from mid-grey so `2Y` is far from 1:
+ * at detail `0` interior water is the tint itself, at `0.5` the tint times `mix(1, 2Y, 0.5)`, and at
+ * the default `1` ADR 0098's `tint * 2Y`. Land stays red in all three.
+ */
+private fun assertDetailFlattensTheImagery(fixture: WaterFixture) {
+    val camera = globeCamera(5.0, WATER_EAST)
+    val resolved = fixture.resolveGlobe(camera)
+    val redMasked = BasemapSelection(style = 2, waterMask = WaterMask(style = 1))
+    val luminance = (0.2126 * RED[0] + 0.7152 * RED[1] + 0.0722 * RED[2]) / 255.0
+    val tint = doubleArrayOf(TINT.red.toDouble(), TINT.green.toDouble(), TINT.blue.toDouble())
+    var water = 0
+    var land = 0
+    for (detail in listOf(0f, 0.5f, 1f)) {
+        val treatment = WaterTreatment(TINT.red, TINT.green, TINT.blue, detail = detail)
+        val frame = fixture.render(globePlan(fixture, camera, basemap = redMasked, water = treatment))
+        val scale = 1.0 + (2.0 * luminance - 1.0) * detail
+        val expected = DoubleArray(3) { minOf(tint[it] * scale, 1.0) * 255.0 }
+        for (row in 8 until WATER_READBACK_PIXELS step 8) {
+            for (column in 8 until WATER_READBACK_PIXELS step 8) {
+                val place = fixture.interiorPlaceOf(resolved, column, row) ?: continue
+                when (classify(place)) {
+                    Surface.WATER -> {
+                        water += 1
+                        assertNear(frame.pixel(column, row), expected, "detail $detail water at ($column, $row) $place")
+                    }
+                    Surface.LAND -> {
+                        land += 1
+                        assertNear(frame.pixel(column, row), RED.map { it.toDouble() }.toDoubleArray(), "detail $detail land at ($column, $row)")
+                    }
+                    Surface.COAST -> Unit
+                }
+            }
+        }
+    }
+    assertTrue(water >= 120 && land >= 120, "the camera must see both water and land: $water water, $land land samples")
+}
+
+/**
+ * ADR 0107's shallows on style 4, the grey basemap over a DEM that is [SHALLOW_METRES] deep west of
+ * [SHELF_EDGE] and [DEEP_METRES] deep east of it, floored at sea level so the globe stays a sphere:
+ * interior water over the shelf is the shallow colour blended a smoothstep's worth toward the tint,
+ * over the deep water it is the tint, and land is grey. The same treatment on the flat grey style,
+ * which has no DEM, draws exactly the plain tint -- the shallows are read only where a DEM displaces
+ * the ground.
+ */
+private fun assertShallowsFollowTheDepth(fixture: WaterFixture) {
+    val camera = globeCamera(5.0, SHELF_EDGE + 20.0)
+    val resolved = fixture.resolveGlobe(camera)
+    val shallows = WaterShallows(red = 0.9f, green = 0.8f, blue = 0.2f, depthMetres = 1000f)
+    val treatment = WaterTreatment(TINT.red, TINT.green, TINT.blue, detail = 0f, shallows = shallows)
+    val terrainMasked = BasemapSelection(style = 4, waterMask = WaterMask(style = 1))
+    val frame = fixture.render(globePlan(fixture, camera, basemap = terrainMasked, water = treatment, floorMetres = 0.0))
+    val t = smoothstep(0.0, shallows.depthMetres.toDouble(), -SHALLOW_METRES)
+    val shelf = doubleArrayOf(
+        shallows.red + (TINT.red - shallows.red) * t,
+        shallows.green + (TINT.green - shallows.green) * t,
+        shallows.blue + (TINT.blue - shallows.blue) * t,
+    ).map { it * 255.0 }.toDoubleArray()
+    val deep = doubleArrayOf(TINT.red * 255.0, TINT.green * 255.0, TINT.blue * 255.0)
+    var shelfSamples = 0
+    var deepSamples = 0
+    var land = 0
+    for (row in 8 until WATER_READBACK_PIXELS step 8) {
+        for (column in 8 until WATER_READBACK_PIXELS step 8) {
+            val place = fixture.interiorPlaceOf(resolved, column, row) ?: continue
+            when (classify(place)) {
+                Surface.WATER -> when {
+                    place.longitude < SHELF_EDGE - SHELF_MARGIN -> {
+                        shelfSamples += 1
+                        assertNear(frame.pixel(column, row), shelf, "shelf water at ($column, $row) $place")
+                    }
+                    place.longitude > SHELF_EDGE + SHELF_MARGIN -> {
+                        deepSamples += 1
+                        assertNear(frame.pixel(column, row), deep, "deep water at ($column, $row) $place")
+                    }
+                    else -> Unit
+                }
+                Surface.LAND -> {
+                    land += 1
+                    assertTrue(frame.pixel(column, row).isGrey(GREY, 1), "land at ($column, $row) must stay grey: ${frame.pixel(column, row).describe()}")
+                }
+                Surface.COAST -> Unit
+            }
+        }
+    }
+    assertTrue(shelfSamples >= 20 && deepSamples >= 20 && land >= 20, "the camera must see shelf, deep water and land: $shelfSamples, $deepSamples, $land")
+    val flatMasked = BasemapSelection(style = 0, waterMask = WaterMask(style = 1))
+    val flatShallows = fixture.render(globePlan(fixture, camera, basemap = flatMasked, water = treatment))
+    val flatTint = fixture.render(
+        globePlan(fixture, camera, basemap = flatMasked, water = WaterTreatment(TINT.red, TINT.green, TINT.blue, detail = 0f)),
+    )
+    assertSameBytes(flatTint, flatShallows, "shallows on a frame with no DEM")
+}
+
+private fun smoothstep(edge0: Double, edge1: Double, x: Double): Double {
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+}
+
 // ---- the arithmetic ----------------------------------------------------------------------------------
 
 /** ADR 0098's treatment of an opaque colour, in 0..255: `min(tint * 2 * Y, 1)` at full strength. */
@@ -594,6 +697,7 @@ private fun globePlan(
     lighting: Lighting? = null,
     basemap: BasemapSelection? = null,
     water: WaterTreatment? = null,
+    floorMetres: Double? = null,
 ): FramePlan = FramePlan(
     frameIndex = fixture.nextFrameIndex(),
     camera = camera,
@@ -602,6 +706,7 @@ private fun globePlan(
     basemap = basemap,
     lighting = lighting,
     water = water,
+    terrainFloorMetres = floorMetres,
 )
 
 private fun createWaterTarget(binding: GlBinding): Int {
@@ -630,6 +735,58 @@ private const val MASK_TILE_PREFIX: String = "https://tiles.example/water-mask/"
 private const val GREY_TILE_PREFIX: String = "https://tiles.example/water-grey/"
 private const val RED_TILE_PREFIX: String = "https://tiles.example/water-red/"
 private const val BROKEN_MASK_TILE_PREFIX: String = "https://tiles.example/water-broken/"
+private const val TERRAIN_GREY_STYLE_URL: String = "https://styles.example/water-terrain-grey.json"
+private const val WATER_DEM_PREFIX: String = "https://tiles.example/water-dem/"
+
+/** ADR 0107's fixture DEM: a shelf west of this longitude, deep ocean east of it, land past [WATER_EAST]. */
+private const val SHELF_EDGE: Double = -30.0
+
+/** Samples this close to [SHELF_EDGE] are left out: the depth is interpolated across a ground cell. */
+private const val SHELF_MARGIN: Double = 10.0
+private const val SHALLOW_METRES: Double = -50.0
+private const val DEEP_METRES: Double = -4000.0
+private const val LAND_METRES: Double = 100.0
+
+/**
+ * Style 4: the grey basemap with a 64-pixel Mapbox-encoded `raster-dem` source the top-level `terrain`
+ * block names, at exaggeration 1. Its frames are floored at sea level, so the depth only colours.
+ */
+private val TERRAIN_GREY_STYLE_JSON: String =
+    """{"version":8,"name":"reng-water-terrain-grey",""" +
+        """"sources":{"s":{"type":"raster","tiles":["${GREY_TILE_PREFIX}{z}/{x}/{y}.png"],"tileSize":512},""" +
+        """"dem":{"type":"raster-dem","tiles":["${WATER_DEM_PREFIX}{z}/{x}/{y}.png"],"tileSize":64,""" +
+        """"encoding":"mapbox","minzoom":0,"maxzoom":22}},""" +
+        """"terrain":{"source":"dem","exaggeration":1},""" +
+        """"layers":[{"id":"bg","type":"background","paint":{"background-color":"#000000"}},""" +
+        """{"id":"r","type":"raster","source":"s"}]}"""
+
+/**
+ * DEM tile `z/x/y`, 64 texels a side, Mapbox-encoded (`(metres + 10000) / 0.1` big-endian over red,
+ * green and blue): each column carries [SHALLOW_METRES] west of [SHELF_EDGE], [DEEP_METRES] up to
+ * [WATER_EAST] and [LAND_METRES] east of it, by the longitude of its centre. Rows do not matter.
+ */
+private fun waterDemPng(z: Int, x: Int): ByteArray {
+    val side = 64
+    val tiles = (1 shl z).toDouble()
+    val rgba = ByteArray(side * side * 4)
+    for (column in 0 until side) {
+        val longitude = (x + (column + 0.5) / side) / tiles * 360.0 - 180.0
+        val metres = when {
+            longitude < SHELF_EDGE -> SHALLOW_METRES
+            longitude < WATER_EAST -> DEEP_METRES
+            else -> LAND_METRES
+        }
+        val packed = ((metres + 10000.0) / 0.1).roundToInt()
+        for (row in 0 until side) {
+            val offset = (row * side + column) * 4
+            rgba[offset] = (packed ushr 16).toByte()
+            rgba[offset + 1] = (packed ushr 8).toByte()
+            rgba[offset + 2] = packed.toByte()
+            rgba[offset + 3] = -1
+        }
+    }
+    return rgbaPng(side, side, rgba)
+}
 
 private fun rasterStyle(name: String, prefix: String, tileSize: Int): String =
     """{"version":8,"name":"$name",""" +
@@ -728,6 +885,11 @@ private class WaterTransport : Transport {
             url == BROKEN_MASK_STYLE_URL ->
                 rasterStyle("reng-water-broken", BROKEN_MASK_TILE_PREFIX, 256).encodeToByteArray() to "application/json"
             url == MASK_STYLE_URL -> rasterStyle("reng-water-mask", MASK_TILE_PREFIX, 256).encodeToByteArray() to "application/json"
+            url == TERRAIN_GREY_STYLE_URL -> TERRAIN_GREY_STYLE_JSON.encodeToByteArray() to "application/json"
+            url.startsWith(WATER_DEM_PREFIX) -> {
+                val (z, x) = url.removePrefix(WATER_DEM_PREFIX).split('/').let { it[0].toInt() to it[1].toInt() }
+                waterDemPng(z, x) to "image/png"
+            }
             url.startsWith(MASK_TILE_PREFIX) -> {
                 val (z, x) = url.removePrefix(MASK_TILE_PREFIX).split('/').let { it[0].toInt() to it[1].toInt() }
                 maskTilePng(z, x) to "image/png"
