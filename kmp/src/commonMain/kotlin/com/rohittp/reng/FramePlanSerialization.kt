@@ -93,6 +93,9 @@ private class CameraSurrogate(
     @SerialName("zoom") val zoom: Double,
     @SerialName("bearing") val bearing: Double,
     @SerialName("pitch") val pitch: Double,
+    // ADR 0111: absent in every document written before the lens existed, and omitted at the default.
+    @SerialName("verticalFieldOfViewDegrees")
+    val verticalFieldOfViewDegrees: Double = Camera.DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES,
 )
 
 internal object CameraSerializer : KSerializer<Camera> {
@@ -103,12 +106,15 @@ internal object CameraSerializer : KSerializer<Camera> {
             delegate,
             CameraSurrogate(
                 value.latitude, value.unwrappedLongitude, value.zoom, value.bearing, value.pitch,
+                value.verticalFieldOfViewDegrees,
             ),
         )
     }
     override fun deserialize(decoder: Decoder): Camera {
         val it = decoder.decodeSerializableValue(delegate)
-        return Camera(it.latitude, it.unwrappedLongitude, it.zoom, it.bearing, it.pitch)
+        return Camera(
+            it.latitude, it.unwrappedLongitude, it.zoom, it.bearing, it.pitch, it.verticalFieldOfViewDegrees,
+        )
     }
 }
 

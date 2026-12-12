@@ -146,7 +146,7 @@ internal fun groundLodBands(
 /** [groundLodForRow] for one admissible row: the per-row level [groundLodBands] runs over. */
 private fun lodForRow(camera: ResolvedMercatorCamera, pixelY: Int, selectedLod: Int): Int {
     val hit = physicalPixelGroundRay(camera, pixelX = 0, pixelY = pixelY) as GroundRayResult.Hit
-    val v = pixelRayCoordinates(camera.outputPixelSize, 0, pixelY).v
+    val v = pixelRayCoordinates(camera.outputPixelSize, 0, pixelY, camera.focalLengthScale).v
     return groundLodForRow(q = hit.q, v = v, cosinePitch = camera.cameraBack.z, selectedLod = selectedLod)
 }
 

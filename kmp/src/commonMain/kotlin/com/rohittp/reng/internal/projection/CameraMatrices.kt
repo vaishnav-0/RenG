@@ -24,6 +24,7 @@ internal data class ResolvedMercatorCamera(
     override val viewMatrix: DoubleMatrix4,
     override val projectionMatrix: DoubleMatrix4,
     val geographicGroundAnchor: GeographicPosition,
+    override val focalLengthScale: Double = FOCAL_LENGTH_SCALE,
 ) : ResolvedFrameCamera {
     /** `projectionMatrix * viewMatrix`, once per camera; see [ResolvedFrameCamera.viewProjection]. A body
      * `val`, so the generated `equals`, `hashCode`, `copy` and `componentN` are untouched. */
@@ -91,7 +92,8 @@ internal fun resolveMercatorCamera(
     val mercatorAnchor = (anchorOutcome as SpatialOutcome.Success).value
 
     val orientation = cameraOrientation(camera.bearing, camera.pitch)
-    val cameraDistance = cameraDistanceLogicalPixels(outputPixelSize)
+    val focalLengthScale = focalLengthScale(camera.verticalFieldOfViewDegrees)
+    val cameraDistance = cameraDistanceLogicalPixels(outputPixelSize, focalLengthScale)
 
     return SpatialOutcome.Success(
         ResolvedMercatorCamera(
@@ -103,8 +105,9 @@ internal fun resolveMercatorCamera(
             cameraBack = orientation.cameraBack,
             cameraDistanceLogicalPixels = cameraDistance,
             viewMatrix = cameraViewMatrix(orientation, cameraDistance),
-            projectionMatrix = cameraProjectionMatrix(outputPixelSize),
+            projectionMatrix = cameraProjectionMatrix(outputPixelSize, focalLengthScale),
             geographicGroundAnchor = geographicGroundAnchor,
+            focalLengthScale = focalLengthScale,
         ),
     )
 }
@@ -132,9 +135,11 @@ internal fun cameraOrientation(bearingDegrees: Double, pitchDegrees: Double): Ca
 }
 
 /**
- * How far back from its anchor the camera sits, in logical pixels: the distance at which the 45
- * degree vertical field of view spans exactly [OutputPixelSize.height] logical pixels, which is
- * what makes one logical pixel at the anchor one output pixel on the screen.
+ * How far back from its anchor the camera sits, in logical pixels: the distance at which the lens's
+ * vertical field of view ([focalLengthScale], 45 degrees unless the camera asks for another, ADR 0111)
+ * spans exactly [OutputPixelSize.height] logical pixels, which is what makes one logical pixel at the
+ * anchor one output pixel on the screen -- at every lens, which is why a lens does not change what a
+ * zoom means at the frame centre.
  *
  * It is deliberately independent of the projection mode. On a globe the camera orbits rather than
  * hovers, but it orbits at this same height above its anchor, so the anchor's on-screen scale is
@@ -142,8 +147,10 @@ internal fun cameraOrientation(bearingDegrees: Double, pitchDegrees: Double): Ca
  * [docs/superpowers/specs/2026-08-28-cycle-g-globe-design.md] section 2's latitude-matched zoom
  * convention is defined against.
  */
-internal fun cameraDistanceLogicalPixels(outputPixelSize: OutputPixelSize): Double =
-    outputPixelSize.height.toDouble() * FOCAL_LENGTH_SCALE / 2.0
+internal fun cameraDistanceLogicalPixels(
+    outputPixelSize: OutputPixelSize,
+    focalLengthScale: Double = FOCAL_LENGTH_SCALE,
+): Double = outputPixelSize.height.toDouble() * focalLengthScale / 2.0
 
 /**
  * The view matrix: the orientation's basis in mathematical rows, plus a translation that pulls the
@@ -169,8 +176,9 @@ internal fun cameraViewMatrix(
 )
 
 /**
- * The reverse-Z, infinite-far perspective projection with a one-logical-pixel near plane and a 45
- * degree vertical field of view, so window depth is exactly `near / distance`.
+ * The reverse-Z, infinite-far perspective projection with a one-logical-pixel near plane and the
+ * lens's vertical field of view ([focalLengthScale]; 45 degrees by default), so window depth is
+ * exactly `near / distance`.
  *
  * **It does not change on a globe, and the reason is arithmetic rather than taste.** Against the
  * 24-bit fixed-point depth buffer this makes the resolvable step at the camera's own distance 0.025
@@ -179,12 +187,15 @@ internal fun cameraViewMatrix(
  * the depth buffer, so [ResolvedGlobeCamera] stays in logical pixels and shares this matrix
  * unchanged (`docs/superpowers/specs/2026-08-28-cycle-g-globe-design.md` section 3).
  */
-internal fun cameraProjectionMatrix(outputPixelSize: OutputPixelSize): DoubleMatrix4 {
+internal fun cameraProjectionMatrix(
+    outputPixelSize: OutputPixelSize,
+    focalLengthScale: Double = FOCAL_LENGTH_SCALE,
+): DoubleMatrix4 {
     val aspect = outputPixelSize.width.toDouble() / outputPixelSize.height.toDouble()
     return DoubleMatrix4.fromRows(
         listOf(
-            listOf(FOCAL_LENGTH_SCALE / aspect, 0.0, 0.0, 0.0),
-            listOf(0.0, FOCAL_LENGTH_SCALE, 0.0, 0.0),
+            listOf(focalLengthScale / aspect, 0.0, 0.0, 0.0),
+            listOf(0.0, focalLengthScale, 0.0, 0.0),
             listOf(0.0, 0.0, 1.0, 2.0 * NEAR_DISTANCE_LOGICAL_PIXELS),
             listOf(0.0, 0.0, -1.0, 0.0),
         ),
@@ -198,6 +209,7 @@ internal fun pixelRayCoordinates(
     outputPixelSize: OutputPixelSize,
     pixelX: Int,
     pixelY: Int,
+    focalLengthScale: Double = FOCAL_LENGTH_SCALE,
 ): PixelRayCoordinates {
     require(pixelX in 0 until outputPixelSize.width) { "pixelX is outside the output" }
     require(pixelY in 0 until outputPixelSize.height) { "pixelY is outside the output" }
@@ -209,7 +221,7 @@ internal fun pixelRayCoordinates(
     val screenY = pixelY.toDouble() + 0.5
     val xi = 2.0 * screenX / width - 1.0
     val eta = 1.0 - 2.0 * screenY / height
-    return PixelRayCoordinates(u = aspect * xi / FOCAL_LENGTH_SCALE, v = eta / FOCAL_LENGTH_SCALE)
+    return PixelRayCoordinates(u = aspect * xi / focalLengthScale, v = eta / focalLengthScale)
 }
 
 internal fun physicalPixelGroundRay(
@@ -217,7 +229,7 @@ internal fun physicalPixelGroundRay(
     pixelX: Int,
     pixelY: Int,
 ): GroundRayResult {
-    val ray = pixelRayCoordinates(camera.outputPixelSize, pixelX, pixelY)
+    val ray = pixelRayCoordinates(camera.outputPixelSize, pixelX, pixelY, camera.focalLengthScale)
     val u = ray.u
     val v = ray.v
     val cosinePitch = camera.cameraBack.z
@@ -252,10 +264,24 @@ internal fun physicalPixelGroundRay(
     return GroundRayResult.Hit(point = point, q = q, t = t)
 }
 
-/** `1 + sqrt(2)`, which is `1 / tan(22.5 degrees)`: the 45 degree vertical field of view, written
- * as the one number the projection matrix, the camera distance and both inverse rays all divide
- * by. */
+/** `1 + sqrt(2)`, which is `1 / tan(22.5 degrees)`: the default 45 degree vertical field of view,
+ * written as the one number the projection matrix, the camera distance and both inverse rays all
+ * divide by. */
 internal val FOCAL_LENGTH_SCALE: Double = 1.0 + sqrt(2.0)
+
+/**
+ * `1 / tan(fov / 2)` for a vertical field of view of [verticalFieldOfViewDegrees] (ADR 0111).
+ *
+ * **The default lens returns [FOCAL_LENGTH_SCALE] itself**, the closed form, not the `tan` of 22.5
+ * degrees, which differs from it in the last bits: that is what keeps every frame that does not ask
+ * for a lens byte-identical to the frames RenG drew before lenses existed.
+ */
+internal fun focalLengthScale(verticalFieldOfViewDegrees: Double): Double =
+    if (verticalFieldOfViewDegrees == Camera.DEFAULT_VERTICAL_FIELD_OF_VIEW_DEGREES) {
+        FOCAL_LENGTH_SCALE
+    } else {
+        1.0 / tan((verticalFieldOfViewDegrees / 2.0).degreesToRadians())
+    }
 /** The one-logical-pixel near plane (`CONTEXT.md`), shared by both directions: the inverse
  * [physicalPixelGroundRay] near-clips a ground ray at it and the forward
  * [projectCameraRelativeLogicalPosition] rejects a position behind it. Two copies of this
@@ -276,9 +302,9 @@ internal const val NEAR_DISTANCE_LOGICAL_PIXELS: Double = 1.0
  * adopted unchanged and with attribution. Only their "must be less than 90 to prevent errors" half
  * is this constant's problem here, so it is inherited rather than rechosen.
  *
- * With a 22.5-degree vertical half field of view and `theta = pitch + atan(v)` exactly, this first
- * bites at `89.25 - 22.5 = 66.75` degrees of pitch, and clips only a sliver of frame height just past
- * it (ADR 0064).
+ * With the default 22.5-degree vertical half field of view and `theta = pitch + atan(v)` exactly, this
+ * first bites at `89.25 - 22.5 = 66.75` degrees of pitch, and clips only a sliver of frame height just
+ * past it (ADR 0064). A wider lens (ADR 0111) reaches it at a lower pitch, by its larger half angle.
  */
 internal const val MAXIMUM_GROUND_ANGLE_DEGREES: Double = 89.25
 
