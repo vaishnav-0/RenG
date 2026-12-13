@@ -373,11 +373,13 @@ internal fun deleteGeometryPipeline(
  * takes below guards only against the two arguments being structurally mutated mid-call, which is a
  * narrower, cheaper guarantee than the prepare-time snapshot that actually protects the prepared frame.
  *
- * Every consumer texture name in [consumerTextures] was uploaded through [TextureContent.DATA],
- * never [TextureContent.IMAGE], by the caller that resolved it: a consumer texture is a boundary
- * mask, a signed-distance field, or values packed across RGBA channels, and premultiplying any of
- * those corrupts it silently, with no error — see [uploadTexture]'s KDoc and `CONTEXT.md`'s
- * identical precedent for terrain samples.
+ * Every consumer texture name in [consumerTextures] was uploaded through [TextureContent.DATA] by the
+ * caller that resolved it, unless the Geometry named it in `Geometry.imageTextures` (ADR 0115): a
+ * consumer texture is by default a boundary mask, a signed-distance field, or values packed across
+ * RGBA channels, and premultiplying any of those corrupts it silently, with no error — see
+ * [uploadTexture]'s KDoc and `CONTEXT.md`'s identical precedent for terrain samples. A name the
+ * Geometry calls a picture is uploaded as [TextureContent.IMAGE] with [MIPMAPPED_IMAGE_SAMPLER]
+ * instead. Nothing here differs between the two: the sampler state lives on the texture object.
  */
 internal fun drawGeometry(
     binding: GlBinding,

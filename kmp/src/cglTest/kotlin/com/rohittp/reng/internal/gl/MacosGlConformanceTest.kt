@@ -14,10 +14,12 @@ import com.rohittp.reng.LAYER_ORDER_READBACK_PIXELS
 import com.rohittp.reng.runLayerOrderReadbackSuite
 import com.rohittp.reng.LIGHTING_READBACK_PIXELS
 import com.rohittp.reng.WATER_READBACK_PIXELS
+import com.rohittp.reng.IMAGE_TEXTURE_READBACK_PIXELS
 import com.rohittp.reng.runLightingReadbackSuite
 import com.rohittp.reng.LINE_READBACK_PIXELS
 import com.rohittp.reng.runLine3DReadbackSuite
 import com.rohittp.reng.runWaterReadbackSuite
+import com.rohittp.reng.runImageTextureReadbackSuite
 import com.rohittp.reng.BLOOM_READBACK_PIXELS
 import com.rohittp.reng.runBloomReadbackSuite
 import com.rohittp.reng.runBloomPerElementReadbackSuite
@@ -533,6 +535,25 @@ class MacosGlConformanceTest {
                 binding.viewport(0, 0, LINE_READBACK_PIXELS, LINE_READBACK_PIXELS)
                 binding.scissor(0, 0, LINE_READBACK_PIXELS, LINE_READBACK_PIXELS)
                 runLine3DReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+            } finally {
+                fixture.destroy()
+            }
+        }
+    }
+
+    /** ADR 0115's gate: a minified picture is filtered through its mip chain, on both Apple rasterisers. */
+    @Test fun theImageTextureReadbackSuitePassesOnBothAppleRasterisers() {
+        listOf(MacosGlRenderer.DEFAULT, MacosGlRenderer.SOFTWARE).forEach { glRenderer ->
+            val fixture = CglCoreProfileContext.createOrNull(glRenderer)
+            if (fixture == null) {
+                println("RenG image texture readback: skipped, $glRenderer is unavailable on this machine")
+                return@forEach
+            }
+            try {
+                val binding = bindOrFail()
+                binding.viewport(0, 0, IMAGE_TEXTURE_READBACK_PIXELS, IMAGE_TEXTURE_READBACK_PIXELS)
+                binding.scissor(0, 0, IMAGE_TEXTURE_READBACK_PIXELS, IMAGE_TEXTURE_READBACK_PIXELS)
+                runImageTextureReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
             } finally {
                 fixture.destroy()
             }

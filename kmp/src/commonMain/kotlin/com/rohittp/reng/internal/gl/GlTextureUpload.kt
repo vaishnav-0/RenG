@@ -53,6 +53,22 @@ internal fun defaultSamplerStateFor(content: TextureContent): TextureSamplerStat
 }
 
 /**
+ * The sampler for a picture that is its own texture and may be drawn smaller than it was made (ADR 0115):
+ * a sticker's decoded image and a Geometry's [com.rohittp.reng.Geometry.imageTextures]. Trilinear
+ * minification through a chain [applySampler] generates from the premultiplied level zero, so each
+ * level is a box average of premultiplied colour and no transparent texel's RGB reaches the result;
+ * linear magnification, so a picture drawn at or above its own size samples exactly as
+ * [defaultSamplerStateFor]'s [TextureContent.IMAGE] sampler always did (GL takes the magnification
+ * filter whenever the level of detail is at or below zero).
+ *
+ * Not for an atlas (the icon or glyph pages: a level would average neighbouring sprites into each
+ * other), nor a basemap tile (drawn near its own size, and many), nor a per-frame raw RGBA video frame
+ * (a chain per output frame is a cost with nothing to gain), nor any data texture.
+ */
+internal val MIPMAPPED_IMAGE_SAMPLER: TextureSamplerState =
+    TextureSamplerState(GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE)
+
+/**
  * Maps [sampler]'s glTF fields straight through to a [TextureSamplerState], performing no
  * validation of its own: `GltfFeatures` already rejects any filter or wrap enum outside the GL set
  * during parsing, so every value here is already a legal `glTexParameteri` argument by the time it

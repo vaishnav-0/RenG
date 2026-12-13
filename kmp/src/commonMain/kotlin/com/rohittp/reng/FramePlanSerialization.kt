@@ -872,6 +872,7 @@ private class GeometrySurrogate(
     @SerialName("blend") val blend: BlendMode = BlendMode.OVER,
     @SerialName("bloomReach") val bloomReach: Float = 0f,
     @SerialName("layer") val layer: Int = 0,
+    @SerialName("imageTextures") val imageTextures: Set<String> = emptySet(),
 )
 
 internal object GeometrySerializer : KSerializer<Geometry> {
@@ -891,6 +892,7 @@ internal object GeometrySerializer : KSerializer<Geometry> {
                 blend = value.blend,
                 bloomReach = value.bloomReach,
                 layer = value.layer,
+                imageTextures = value.imageTextures,
             ),
         )
     }
@@ -907,6 +909,7 @@ internal object GeometrySerializer : KSerializer<Geometry> {
             blend = it.blend,
             bloomReach = it.bloomReach,
             layer = it.layer,
+            imageTextures = it.imageTextures,
         )
     }
 }

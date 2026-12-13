@@ -1522,10 +1522,11 @@ class RendererFactoryTest {
         renderer.draw(frame, renderer.mintRenderTarget(FramebufferName(0u)))
 
         // The same key, the same query, after the generation-aware texture cache uploaded the
-        // fixture's 2x2 RGBA8 level. Consumer textures now join the measured GPU texture budget, so
-        // the report can give the exact 2 * 2 * 4 allocation instead of falling back to "unknown".
+        // fixture's 2x2 RGBA8 image. Consumer textures now join the measured GPU texture budget, so
+        // the report can give the exact allocation instead of falling back to "unknown": the 2 * 2 * 4
+        // level and, since a sticker's image is mipmapped (ADR 0115), its 1 * 1 * 4 level.
         val afterDraw = renderer.queryResources(selector).entries.single().usage
-        assertEquals(16L, afterDraw.knownGpuBytes)
+        assertEquals(20L, afterDraw.knownGpuBytes)
         assertFalse(afterDraw.hasUnknownGpuBytes)
         assertEquals(beforeDraw.rawBytes, afterDraw.rawBytes, "nothing about the CPU-side account changed")
     }

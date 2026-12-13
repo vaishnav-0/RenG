@@ -682,7 +682,8 @@ public data class Geometry(
      * Consumer texture bindings, by sampler name declared in `shaderPair`. Bulk data — a boundary
      * mask, a signed-distance field, values packed across RGBA channels — travels this way rather
      * than as a [ShaderValue], since GLSL has no array-valued uniform of usable size for it. Every
-     * texture bound through this map uploads bit-exact, never premultiplied — see
+     * texture bound through this map that [imageTextures] does not name uploads bit-exact, never
+     * premultiplied — see
      * `internal.gl.TextureContent.DATA` — because a consumer data payload is not decorative pixel
      * colour and a multiply would silently corrupt it, exactly as `CONTEXT.md` documents for
      * terrain samples.
@@ -756,6 +757,18 @@ public data class Geometry(
      * Declared last for the append-only data-class ABI.
      */
     public val layer: Int = 0,
+    /**
+     * The names in [textures] that are pictures rather than data (ADR 0115): each is premultiplied at
+     * upload, as a [Sticker]'s image is, and sampled trilinearly through a mip chain RenG generates,
+     * so a shader reading it sees premultiplied colour and a minified picture does not alias.
+     *
+     * Every other name keeps the bit-exact, nearest-sampled data upload [textures] describes, which is
+     * what a mask, a distance field or a packed payload needs. Each name here must also be a key of
+     * [textures]. A locator named by both kinds in one frame is uploaded once per kind.
+     *
+     * Declared last for the append-only data-class ABI.
+     */
+    public val imageTextures: Set<String> = emptySet(),
 ) {
     init {
         require(requireFiniteFloat(bloomReach, "bloomReach") in 0f..1f) {
@@ -778,12 +791,15 @@ public data class Geometry(
         require(textures.size <= MAXIMUM_CONSUMER_TEXTURES) {
             "a geometry may declare at most $MAXIMUM_CONSUMER_TEXTURES consumer textures"
         }
+        require(textures.keys.containsAll(imageTextures)) {
+            "every geometry image texture must name one of its textures"
+        }
     }
 
     override fun toString(): String =
             "Geometry(topLeft=$topLeft, bottomRight=$bottomRight, shaderPair=<redacted>, " +
             "uniforms=<redacted>, textures=<redacted>, altitudeMode=$altitudeMode, emissive=$emissive, " +
-            "blend=$blend, bloomReach=$bloomReach, layer=$layer)"
+            "blend=$blend, bloomReach=$bloomReach, layer=$layer, imageTextures=<redacted>)"
 }
 
 private fun isReservedGeometryShaderName(name: String): Boolean =

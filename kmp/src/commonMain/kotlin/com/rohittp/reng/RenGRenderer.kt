@@ -84,6 +84,7 @@ import com.rohittp.reng.internal.gl.SceneTileDem
 import com.rohittp.reng.internal.gl.ShaderDialect
 import com.rohittp.reng.internal.gl.StickerPipeline
 import com.rohittp.reng.internal.gl.TextureContent
+import com.rohittp.reng.internal.gl.MIPMAPPED_IMAGE_SAMPLER
 import com.rohittp.reng.internal.gl.TextureLease
 import com.rohittp.reng.internal.gl.TextureSamplerState
 import com.rohittp.reng.internal.gl.UploadedPrimitive
@@ -3256,6 +3257,8 @@ internal class RenGRenderer(
                     content = TextureContent.IMAGE,
                     leases = gpuAllocationLeases,
                     binding = binding,
+                    // ADR 0115: a sticker drawn smaller than its image minifies through a mip chain.
+                    sampler = MIPMAPPED_IMAGE_SAMPLER,
                 )
                 is RawRgbaImage -> contentTextures.cachedRawRgbaTexture(
                     key = preparedSticker.resourceKey,
@@ -3335,7 +3338,10 @@ internal class RenGRenderer(
                 is GeometryPipelineResult.Failed -> return result.failure
             }
             consumerPipelineLeases += pipelineLease
-            val consumerTextures = preparedGeometry.consumerTextures.mapValues { (_, texture) ->
+            val consumerTextures = preparedGeometry.consumerTextures.mapValues { (name, texture) ->
+                // ADR 0115: a name the Geometry calls a picture is premultiplied and mipmapped; any other
+                // is data, bit-exact and nearest.
+                val picture = name in geometry.imageTextures
                 contentTextures.cachedGeometryTexture(
                     key = texture.resourceKey,
                     generationId = texture.generationId,
@@ -3344,7 +3350,8 @@ internal class RenGRenderer(
                     },
                     width = texture.width,
                     height = texture.height,
-                    content = TextureContent.DATA,
+                    content = if (picture) TextureContent.IMAGE else TextureContent.DATA,
+                    sampler = if (picture) MIPMAPPED_IMAGE_SAMPLER else defaultSamplerStateFor(TextureContent.DATA),
                     leases = gpuAllocationLeases,
                     binding = binding,
                     decode = { encodedPngBytes ->

@@ -58,14 +58,24 @@ class GeometryValidationTest {
         geometryWith(textures = exactly)
     }
 
+    @Test
+    fun anImageTextureMustNameOneOfTheTextures() {
+        val mask = mapOf("uMask" to ResourceLocator("https://example.invalid/a.png"))
+        assertEquals(setOf("uMask"), geometryWith(textures = mask, imageTextures = setOf("uMask")).imageTextures)
+        assertFailsWith<IllegalArgumentException> { geometryWith(textures = mask, imageTextures = setOf("uOther")) }
+        assertFailsWith<IllegalArgumentException> { geometryWith(imageTextures = setOf("uMask")) }
+    }
+
     private fun geometryWith(
         uniforms: Map<String, ShaderValue> = emptyMap(),
         textures: Map<String, ResourceLocator> = emptyMap(),
+        imageTextures: Set<String> = emptySet(),
     ): Geometry = Geometry(
         topLeft = Vector3(1.0, 0.0, 0.0),
         bottomRight = Vector3(0.0, 1.0, 0.0),
         shaderPair = ShaderPair("vertex", "fragment"),
         uniforms = uniforms,
         textures = textures,
+        imageTextures = imageTextures,
     )
 }

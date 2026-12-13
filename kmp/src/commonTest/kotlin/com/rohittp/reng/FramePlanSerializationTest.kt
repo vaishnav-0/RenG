@@ -98,6 +98,7 @@ class FramePlanSerializationTest {
                         blend = BlendMode.MULTIPLY,
                         bloomReach = 0.5f,
                         layer = 9,
+                        imageTextures = setOf("uTexture"),
                     ),
                 ),
                 bloom = Bloom(
