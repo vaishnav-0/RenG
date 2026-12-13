@@ -30,6 +30,9 @@ sea. Between the two the imagery's modulation is kept in proportion.
 
 ## The depth comes from the DEM, before the floor
 
+> **Superseded in part by ADR 0112:** the depth is now read per fragment, bilinearly between decoded texel
+> centres. The per-vertex read below drew blocky shelf edges.
+
 The depth is the terrain's own elevation, decoded from the tile's DEM texel exactly as `GROUND_ELEVATION_SOURCE`
 decodes it -- the same window mapping, the same texel-centre snap, the same decode -- but **before**
 `rengGroundDemFloor` and the exaggeration, negated. ADR 0101's floor exists to make the sea's *geometry* flat;

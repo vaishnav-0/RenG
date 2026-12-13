@@ -39,8 +39,11 @@ internal const val GROUND_WATER_SHALLOWS_UNIFORM_NAME: String = "rengGroundWater
 /** ADR 0107's detail: how much of the imagery's `2Y` modulates the tint, `1` being ADR 0098's formula. */
 internal const val GROUND_WATER_DETAIL_UNIFORM_NAME: String = "rengGroundWaterDetail"
 
-/** ADR 0107's per-vertex depth below sea level, in metres, written only by a displacing vertex stage. */
-internal const val GROUND_WATER_DEPTH_VARYING_NAME: String = "rengGroundWaterDepth"
+/**
+ * ADR 0112's DEM coordinate: the point's place in its DEM source tile's normalized `(u, v)`, written only by a
+ * displacing vertex stage and read per fragment for ADR 0107's depth. (ADR 0107 carried the depth itself here.)
+ */
+internal const val GROUND_WATER_DEPTH_VARYING_NAME: String = "rengGroundWaterDemSource"
 
 /**
  * The texture unit a water mask is bound to, on both grounds. Past every unit either ground already
@@ -57,23 +60,58 @@ private const val MAIN_OPENING: String = "void main() {\n"
 internal const val GROUND_ELEVATION_FUNCTION_DECLARATION: String = "float rengGroundElevationMetres(vec2 grid) {"
 
 /**
- * ADR 0107's depth, declared in a displacing watered vertex stage after [GROUND_ELEVATION_SOURCE]'s
- * uniforms: the same texel [GROUND_ELEVATION_SOURCE] reads for the same grid point, decoded the same
- * way, but **before** `rengGroundDemFloor` and the exaggeration, and negated -- metres below sea level.
+ * ADR 0112's DEM coordinate, declared in a displacing watered vertex stage after [GROUND_ELEVATION_SOURCE]'s
+ * uniforms: the grid point mapped into its DEM source tile through the same window [GROUND_ELEVATION_SOURCE]
+ * maps it through, **not** snapped to a texel. It is affine in the grid, so interpolating it across a cell is
+ * exact, and the fragment stage reads the depth there ([GROUND_WATER_DEPTH_FRAGMENT_GLSL]).
  *
- * The floor flattens the sea's geometry (ADR 0101); the colour still wants the depth the floor hid.
- * The texel-selecting lines are [GROUND_ELEVATION_SOURCE]'s own, which `GroundWaterTest` holds them to.
+ * ADR 0107 read the depth here, per vertex, from the one texel containing the vertex. That is a point sample:
+ * where a cell is narrower than a texel (an overzoomed or coarse DEM) the depth is a texel's value held across
+ * the cells inside it and stepping at its edge, and where a cell is wider (64 cells over a 256-texel tile, the
+ * production case) it keeps one texel in four and aliases the rest. Through the shallows' smoothstep either
+ * error draws as a blocky, ragged shelf edge.
  */
 internal const val GROUND_WATER_DEPTH_VERTEX_GLSL: String =
-    "out float $GROUND_WATER_DEPTH_VARYING_NAME;\n" +
-        "float rengGroundWaterDepthMetres(vec2 grid) {\n" +
-        "    float interior = rengGroundDemGrid.x;\n" +
-        "    vec2 source = vec2(\n" +
+    "out vec2 $GROUND_WATER_DEPTH_VARYING_NAME;\n" +
+        "vec2 rengGroundWaterDemSourceOf(vec2 grid) {\n" +
+        "    return vec2(\n" +
         "        mix(rengGroundDemWindow.x, rengGroundDemWindow.y, grid.x),\n" +
         "        mix(rengGroundDemWindow.z, rengGroundDemWindow.w, grid.y));\n" +
-        "    vec2 centre = (floor(source * interior) + 1.5) / (interior + 2.0);\n" +
-        "    vec3 channels = textureLod(rengGroundDem, centre, 0.0).rgb;\n" +
-        "    return -(dot(channels, rengGroundDemDecode.xyz) + rengGroundDemDecode.w);\n" +
+        "}\n"
+
+/**
+ * ADR 0112's depth, per fragment: metres below sea level, decoded from the four padded DEM texels around the
+ * fragment's [GROUND_WATER_DEPTH_VARYING_NAME] and interpolated bilinearly between their centres -- **after**
+ * decoding, because a filtered tap across a packed channel decodes the elevation of nothing, and **before**
+ * `rengGroundDemFloor` and the exaggeration, as ADR 0107 rules. The decode is [GROUND_ELEVATION_SOURCE]'s own
+ * `dot(channels, decode.xyz) + decode.w`.
+ *
+ * Interior texel `k` covers source `[k, k + 1) / interior` and sits at padded index `k + 1`, so the texel pair
+ * around a source point starts at `floor(source * interior - 0.5) + 1`, which runs from `0` (the west ring) to
+ * `interior` -- its partner at `interior + 1` is the east ring -- for every source point in `0..1`. Both rings
+ * are the neighbours' own edge texels ([padDemTexture]), so the depth is continuous across a tile edge.
+ *
+ * The DEM uniforms are redeclared here, in the fragment stage, with the vertex stage's types and precision, as
+ * GLSL requires of a uniform both stages share.
+ */
+internal const val GROUND_WATER_DEPTH_FRAGMENT_GLSL: String =
+    "uniform highp sampler2D rengGroundDem;\n" +
+        "uniform highp vec4 rengGroundDemDecode;\n" +
+        "uniform highp vec2 rengGroundDemGrid;\n" +
+        "in vec2 $GROUND_WATER_DEPTH_VARYING_NAME;\n" +
+        "float rengGroundWaterDemMetres(ivec2 texel) {\n" +
+        "    return dot(texelFetch(rengGroundDem, texel, 0).rgb, rengGroundDemDecode.xyz) + rengGroundDemDecode.w;\n" +
+        "}\n" +
+        "float rengGroundWaterDepthMetres() {\n" +
+        "    float interior = rengGroundDemGrid.x;\n" +
+        "    vec2 position = clamp($GROUND_WATER_DEPTH_VARYING_NAME, 0.0, 1.0) * interior - 0.5;\n" +
+        "    vec2 first = floor(position);\n" +
+        "    vec2 along = position - first;\n" +
+        "    ivec2 texel = clamp(ivec2(first) + 1, ivec2(0), ivec2(int(interior)));\n" +
+        "    float north = mix(rengGroundWaterDemMetres(texel), rengGroundWaterDemMetres(texel + ivec2(1, 0)), along.x);\n" +
+        "    float south = mix(rengGroundWaterDemMetres(texel + ivec2(0, 1)), " +
+        "rengGroundWaterDemMetres(texel + ivec2(1, 1)), along.x);\n" +
+        "    return -mix(north, south, along.y);\n" +
         "}\n"
 
 /** Every ground vertex stage builds this local before applying its colour window. */
@@ -89,8 +127,8 @@ private const val GROUND_TILE_UV_LOCAL: String = "vec2 rengGroundTileUv"
  * collapsed `v` therefore lands on the mask's own edge row, exactly as it lands on the colour's.
  *
  * With [demGrid] -- the GLSL name of a displacing stage's grid coordinate, the one it hands
- * `rengGroundElevationMetres` -- the stage also writes ADR 0107's per-vertex depth
- * ([GROUND_WATER_DEPTH_VERTEX_GLSL]) for the shallows colour.
+ * `rengGroundElevationMetres` -- the stage also writes ADR 0112's DEM coordinate
+ * ([GROUND_WATER_DEPTH_VERTEX_GLSL]), from which the fragment stage reads the shallows' depth.
  */
 internal fun wateredGroundVertexSource(source: String, demGrid: String? = null): String {
     require(source.indexOf(MAIN_OPENING) >= 0 && source.indexOf(MAIN_OPENING) == source.lastIndexOf(MAIN_OPENING)) {
@@ -110,7 +148,7 @@ internal fun wateredGroundVertexSource(source: String, demGrid: String? = null):
     val tail =
         "    rengGroundWaterUv = rengGroundTileUv * $GROUND_WATER_WINDOW_UNIFORM_NAME.x + " +
             "$GROUND_WATER_WINDOW_UNIFORM_NAME.yz;\n" +
-            (if (demGrid != null) "    $GROUND_WATER_DEPTH_VARYING_NAME = rengGroundWaterDepthMetres($demGrid);\n" else "")
+            (if (demGrid != null) "    $GROUND_WATER_DEPTH_VARYING_NAME = rengGroundWaterDemSourceOf($demGrid);\n" else "")
     return source.replace(MAIN_OPENING, declarations + MAIN_OPENING).dropLast(2) + tail + "}\n"
 }
 
@@ -128,7 +166,7 @@ internal val GROUND_WATER_GLSL: String = groundWaterGlsl(depth = false)
 /**
  * [GROUND_WATER_GLSL], or -- with [depth], for a fragment stage behind a displacing vertex stage --
  * ADR 0107's shallows added: the tint is first blended from the shallow colour toward itself by the
- * interpolated depth. Without [depth] the shallows uniform is not declared at all, so a flat tile has
+ * fragment's depth, read bilinearly from the DEM (ADR 0112). Without [depth] the shallows uniform is not declared at all, so a flat tile has
  * no depth to misread. [GROUND_WATER_DETAIL_UNIFORM_NAME] is declared in both.
  */
 internal fun groundWaterGlsl(depth: Boolean): String =
@@ -139,7 +177,7 @@ internal fun groundWaterGlsl(depth: Boolean): String =
         (
             if (depth) {
                 "uniform vec4 $GROUND_WATER_SHALLOWS_UNIFORM_NAME;\n" +
-                    "in float $GROUND_WATER_DEPTH_VARYING_NAME;\n"
+                    GROUND_WATER_DEPTH_FRAGMENT_GLSL
             } else {
                 ""
             }
@@ -156,7 +194,7 @@ internal fun groundWaterGlsl(depth: Boolean): String =
             if (depth) {
                 "    if ($GROUND_WATER_SHALLOWS_UNIFORM_NAME.w > 0.0) {\n" +
                     "        tint = mix($GROUND_WATER_SHALLOWS_UNIFORM_NAME.rgb, tint, " +
-                    "smoothstep(0.0, $GROUND_WATER_SHALLOWS_UNIFORM_NAME.w, $GROUND_WATER_DEPTH_VARYING_NAME));\n" +
+                    "smoothstep(0.0, $GROUND_WATER_SHALLOWS_UNIFORM_NAME.w, rengGroundWaterDepthMetres()));\n" +
                     "    }\n"
             } else {
                 ""

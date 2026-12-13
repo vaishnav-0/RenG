@@ -77,6 +77,7 @@ internal fun runWaterReadbackSuite(
                 ResourceLocator(RED_STYLE_URL),
                 ResourceLocator(BROKEN_MASK_STYLE_URL),
                 ResourceLocator(TERRAIN_GREY_STYLE_URL),
+                ResourceLocator(TERRAIN_RAMP_STYLE_URL),
             ),
             diagnosticSink = DiagnosticSink { diagnostic -> diagnosticsLock.withLock { diagnostics += diagnostic } },
         ),
@@ -117,6 +118,7 @@ internal fun runWaterReadbackSuite(
         case("a mask and an ADR 0086 blend draw in one frame") { assertMaskWithBlend(fixture) }
         case("detail zero draws the flat tint, and half detail keeps half the imagery's modulation") { assertDetailFlattensTheImagery(fixture) }
         case("shallows colour the water by its unfloored DEM depth, and only on terrain") { assertShallowsFollowTheDepth(fixture) }
+        case("shallows read the DEM's depth interpolated between texel centres, not a texel per vertex") { assertShallowsInterpolateTheDepth(fixture) }
     } finally {
         renderer.close()
         binding.deleteFramebuffers(1, intArrayOf(target))
@@ -131,7 +133,7 @@ internal fun runWaterReadbackSuite(
 /** 256, as `LightingReadbackSuite` explains: the zoom-1 globe is a disc inscribed in it. */
 internal const val WATER_READBACK_PIXELS: Int = 256
 
-private const val WATER_CASE_COUNT: Int = 9
+private const val WATER_CASE_COUNT: Int = 10
 
 /** The basemap's grey, and therefore every untreated, unlit ground pixel. */
 private const val GREY: Int = 128
@@ -482,6 +484,53 @@ private fun assertShallowsFollowTheDepth(fixture: WaterFixture) {
     assertSameBytes(flatTint, flatShallows, "shallows on a frame with no DEM")
 }
 
+/**
+ * ADR 0112's smooth depth, on style 5: the grey basemap over a coarse DEM -- one 64-texel tile for the whole world
+ * (`maxzoom` 0), so every ground tile reads it overzoomed and a texel spans 5.6 degrees of longitude and several
+ * ground cells -- whose depth falls linearly with longitude, by
+ * [RAMP_METRES_PER_DEGREE] from sea level at [WATER_WEST]. Interpolating between texel centres reproduces a linear
+ * ramp exactly, so every interior water pixel must read the shallows blend at its own longitude's depth. A depth
+ * read from one texel per vertex instead holds a texel's value across the cells inside it and steps at its edge:
+ * up to half a texel (tens of metres here) off, which is the blocky shelf edge the reference recreation showed.
+ */
+private fun assertShallowsInterpolateTheDepth(fixture: WaterFixture) {
+    val camera = globeCamera(5.0, -120.0)
+    val resolved = fixture.resolveGlobe(camera)
+    val shallows = WaterShallows(red = 0.9f, green = 0.8f, blue = 0.2f, depthMetres = 600f)
+    val treatment = WaterTreatment(TINT.red, TINT.green, TINT.blue, detail = 0f, shallows = shallows)
+    val frame = fixture.render(
+        globePlan(fixture, camera, basemap = BasemapSelection(style = 5, waterMask = WaterMask(style = 1)), water = treatment, floorMetres = 0.0),
+    )
+    var samples = 0
+    var worst = 0.0
+    var worstAt = ""
+    for (row in 4 until WATER_READBACK_PIXELS step 4) {
+        for (column in 4 until WATER_READBACK_PIXELS step 4) {
+            val place = fixture.interiorPlaceOf(resolved, column, row) ?: continue
+            if (classify(place) != Surface.WATER || place.longitude > -95.0) continue
+            val t = smoothstep(0.0, shallows.depthMetres.toDouble(), rampDepthMetres(place.longitude))
+            val expected = doubleArrayOf(
+                shallows.red + (TINT.red - shallows.red) * t,
+                shallows.green + (TINT.green - shallows.green) * t,
+                shallows.blue + (TINT.blue - shallows.blue) * t,
+            ).map { it * 255.0 }.toDoubleArray()
+            val measured = frame.pixel(column, row)
+            val off = (0 until 3).maxOf { abs(measured[it] - expected[it]) }
+            if (off > worst) {
+                worst = off
+                worstAt = "($column, $row) $place measured ${measured.describe()} predicted " +
+                    "(${expected[0].roundToInt()},${expected[1].roundToInt()},${expected[2].roundToInt()})"
+            }
+            samples += 1
+        }
+    }
+    assertTrue(samples >= 200, "the camera must see the shelf's slope: $samples samples")
+    assertTrue(worst <= PREDICTION_TOLERANCE, "shelf water must follow the interpolated depth; worst $worst at $worstAt")
+}
+
+/** Style 5's depth below sea level at [longitude]: a linear ramp from [WATER_WEST]. */
+private fun rampDepthMetres(longitude: Double): Double = (longitude - WATER_WEST) * RAMP_METRES_PER_DEGREE
+
 private fun smoothstep(edge0: Double, edge1: Double, x: Double): Double {
     val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0.0, 1.0)
     return t * t * (3.0 - 2.0 * t)
@@ -737,6 +786,11 @@ private const val RED_TILE_PREFIX: String = "https://tiles.example/water-red/"
 private const val BROKEN_MASK_TILE_PREFIX: String = "https://tiles.example/water-broken/"
 private const val TERRAIN_GREY_STYLE_URL: String = "https://styles.example/water-terrain-grey.json"
 private const val WATER_DEM_PREFIX: String = "https://tiles.example/water-dem/"
+private const val TERRAIN_RAMP_STYLE_URL: String = "https://styles.example/water-terrain-ramp.json"
+private const val RAMP_DEM_PREFIX: String = "https://tiles.example/water-ramp-dem/"
+
+/** Style 5's slope: metres of depth per degree east of [WATER_WEST]. */
+private const val RAMP_METRES_PER_DEGREE: Double = 15.0
 
 /** ADR 0107's fixture DEM: a shelf west of this longitude, deep ocean east of it, land past [WATER_EAST]. */
 private const val SHELF_EDGE: Double = -30.0
@@ -777,6 +831,31 @@ private fun waterDemPng(z: Int, x: Int): ByteArray {
             else -> LAND_METRES
         }
         val packed = ((metres + 10000.0) / 0.1).roundToInt()
+        for (row in 0 until side) {
+            val offset = (row * side + column) * 4
+            rgba[offset] = (packed ushr 16).toByte()
+            rgba[offset + 1] = (packed ushr 8).toByte()
+            rgba[offset + 2] = packed.toByte()
+            rgba[offset + 3] = -1
+        }
+    }
+    return rgbaPng(side, side, rgba)
+}
+
+/** Style 5: style 4 with the ramp DEM, served at zoom 0 only, so every ground tile overzooms it. */
+private val TERRAIN_RAMP_STYLE_JSON: String = TERRAIN_GREY_STYLE_JSON
+    .replace("reng-water-terrain-grey", "reng-water-terrain-ramp")
+    .replace(WATER_DEM_PREFIX, RAMP_DEM_PREFIX)
+    .replace("\"maxzoom\":22", "\"maxzoom\":0")
+
+/** Ramp DEM tile `z/x/y`: each column carries [rampDepthMetres] at its centre's longitude, negated. */
+private fun rampDemPng(z: Int, x: Int): ByteArray {
+    val side = 64
+    val tiles = (1 shl z).toDouble()
+    val rgba = ByteArray(side * side * 4)
+    for (column in 0 until side) {
+        val longitude = (x + (column + 0.5) / side) / tiles * 360.0 - 180.0
+        val packed = ((10000.0 - rampDepthMetres(longitude)) / 0.1).roundToInt()
         for (row in 0 until side) {
             val offset = (row * side + column) * 4
             rgba[offset] = (packed ushr 16).toByte()
@@ -886,6 +965,11 @@ private class WaterTransport : Transport {
                 rasterStyle("reng-water-broken", BROKEN_MASK_TILE_PREFIX, 256).encodeToByteArray() to "application/json"
             url == MASK_STYLE_URL -> rasterStyle("reng-water-mask", MASK_TILE_PREFIX, 256).encodeToByteArray() to "application/json"
             url == TERRAIN_GREY_STYLE_URL -> TERRAIN_GREY_STYLE_JSON.encodeToByteArray() to "application/json"
+            url == TERRAIN_RAMP_STYLE_URL -> TERRAIN_RAMP_STYLE_JSON.encodeToByteArray() to "application/json"
+            url.startsWith(RAMP_DEM_PREFIX) -> {
+                val (z, x) = url.removePrefix(RAMP_DEM_PREFIX).split('/').let { it[0].toInt() to it[1].toInt() }
+                rampDemPng(z, x) to "image/png"
+            }
             url.startsWith(WATER_DEM_PREFIX) -> {
                 val (z, x) = url.removePrefix(WATER_DEM_PREFIX).split('/').let { it[0].toInt() to it[1].toInt() }
                 waterDemPng(z, x) to "image/png"

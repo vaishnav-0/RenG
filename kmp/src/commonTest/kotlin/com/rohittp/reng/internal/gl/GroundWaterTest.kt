@@ -93,12 +93,14 @@ class GroundWaterTest {
                 demGrid = "g",
             )
             assertTrue(
-                watered.vertexSource.trimEnd().endsWith("$GROUND_WATER_DEPTH_VARYING_NAME = rengGroundWaterDepthMetres(g);\n}"),
-                "$treatment: the depth must be written last, from the DEM grid",
+                watered.vertexSource.trimEnd().endsWith("$GROUND_WATER_DEPTH_VARYING_NAME = rengGroundWaterDemSourceOf(g);\n}"),
+                "$treatment: the DEM coordinate must be written last, from the DEM grid",
             )
-            assertTrue("in float $GROUND_WATER_DEPTH_VARYING_NAME;" in watered.fragmentSource, "$treatment")
+            assertTrue("in vec2 $GROUND_WATER_DEPTH_VARYING_NAME;" in watered.fragmentSource, "$treatment")
             assertTrue("uniform vec4 $GROUND_WATER_SHALLOWS_UNIFORM_NAME;" in watered.fragmentSource, "$treatment")
-            assertFalse("rengGroundDemFloor" in GROUND_WATER_DEPTH_VERTEX_GLSL, "the depth is read before the floor")
+            assertTrue("rengGroundWaterDepthMetres()" in watered.fragmentSource, "$treatment: the depth is per fragment")
+            assertFalse("rengGroundDemFloor" in GROUND_WATER_DEPTH_FRAGMENT_GLSL, "the depth is read before the floor")
+            assertFalse("texelFetch" in watered.vertexSource.substringAfter(GROUND_ELEVATION_SOURCE), "$treatment")
         }
         assertFailsWith<IllegalArgumentException>("a flat stage has no DEM to read a depth from") {
             wateredGroundVertexSource(vertex, demGrid = "a")
@@ -106,15 +108,18 @@ class GroundWaterTest {
     }
 
     @Test
-    fun theDepthReadsTheTexelTheElevationReads() {
+    fun theDepthReadsTheWindowAndTheDecodeTheElevationReads() {
         for (line in listOf(
-            "    vec2 centre = (floor(source * interior) + 1.5) / (interior + 2.0);\n",
-            "    vec3 channels = textureLod(rengGroundDem, centre, 0.0).rgb;\n",
             "        mix(rengGroundDemWindow.x, rengGroundDemWindow.y, grid.x),\n",
             "        mix(rengGroundDemWindow.z, rengGroundDemWindow.w, grid.y));\n",
         )) {
-            assertTrue(line in GROUND_ELEVATION_SOURCE && line in GROUND_WATER_DEPTH_VERTEX_GLSL, "both must read: $line")
+            assertTrue(line in GROUND_ELEVATION_SOURCE && line in GROUND_WATER_DEPTH_VERTEX_GLSL, "both must map: $line")
         }
+        assertTrue("dot(channels, rengGroundDemDecode.xyz) + rengGroundDemDecode.w" in GROUND_ELEVATION_SOURCE)
+        assertTrue(
+            "rengGroundDemDecode.xyz) + rengGroundDemDecode.w" in GROUND_WATER_DEPTH_FRAGMENT_GLSL,
+            "the depth decodes each texel as the elevation does, before interpolating",
+        )
         assertTrue(GROUND_ELEVATION_FUNCTION_DECLARATION in GROUND_ELEVATION_SOURCE)
     }
 
