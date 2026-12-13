@@ -119,6 +119,7 @@ import com.rohittp.reng.internal.gl.ensureGroundTwin
 import com.rohittp.reng.internal.gl.GroundTreatment
 import com.rohittp.reng.internal.gl.GroundTileWindow
 import com.rohittp.reng.internal.gl.GroundWaterFrame
+import com.rohittp.reng.internal.gl.uploadWaveTexture
 import com.rohittp.reng.internal.gl.uploadWaterMaskTexture
 import com.rohittp.reng.internal.gl.resolveFrameLighting
 import com.rohittp.reng.internal.gl.FrameLighting
@@ -403,6 +404,13 @@ internal class RenGRenderer(
      * model pipelines are, and deleted by `close()`.
      */
     private var globeGroundPipeline: GlobeGroundPipeline? = null
+
+    /**
+     * ADR 0113's wave slope texture, generated and uploaded on the first lit frame whose water has waves and a
+     * glint, forgotten with the context and deleted by `close()`. A renderer that never draws waves never
+     * makes it.
+     */
+    private var waveTexture: Int? = null
 
     private val bloomResourceManager = BloomResourceManager(configuration = configuration, programs = programs)
 
@@ -2811,6 +2819,7 @@ internal class RenGRenderer(
         labelPipeline = null
         iconPipeline = null
         globeGroundPipeline = null
+        waveTexture = null
         bloomResourceManager.forgetContext()
         stickerAnchorDepthTarget = null
         stickerAnchorDepthRefused = false
@@ -3536,8 +3545,17 @@ internal class RenGRenderer(
         val litGround = frameLighting?.ground != null && sceneGroundTiles.isNotEmpty()
         // ADR 0098. A frame that reads a water mask draws through a watered twin whether or not any
         // tile found its mask: a tile without one is dry land in that program, not a reason to switch.
+        // ADR 0113: waves tilt only the glint, so a frame draws them only when its ground is lit with one.
+        val glints = litGround && frame.lighting?.specular != null
         val groundWater = frame.waterMask?.takeIf { sceneGroundTiles.isNotEmpty() }?.let { mask ->
-            GroundWaterFrame.of(mask.treatment)
+            GroundWaterFrame.of(
+                mask.treatment,
+                waveTexture = if (glints) {
+                    { waveTexture ?: uploadWaveTexture(binding).also { waveTexture = it } }
+                } else {
+                    null
+                },
+            )
         }
         val groundTreatment = GroundTreatment.of(lit = litGround, water = groundWater != null)
         if (groundTreatment != GroundTreatment.PLAIN) {
@@ -4489,6 +4507,7 @@ internal class RenGRenderer(
                 backdropPipeline?.let { deleteBackdropPipeline(binding, programs, it) }
                 groundPipeline?.let { deleteGroundPipeline(binding, programs, it) }
                 globeGroundPipeline?.let { deleteGlobeGroundPipeline(binding, programs, it) }
+                waveTexture?.let { binding.deleteTextures(1, intArrayOf(it)) }
                 bloomResourceManager.delete(binding)
                 stickerAnchorDepthTarget?.let { deleteStickerAnchorDepthTarget(binding, it) }
                 labelPipeline?.let { deleteLabelPipeline(binding, programs, it) }
@@ -4514,6 +4533,7 @@ internal class RenGRenderer(
                 labelPipeline = null
                 iconPipeline = null
                 globeGroundPipeline = null
+                waveTexture = null
                 bloomResourceManager.forgetResources()
                 stickerAnchorDepthTarget = null
                 residentCache.closeAll()

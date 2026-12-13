@@ -187,6 +187,10 @@ internal class SceneGroundTile(
     val waterWindow: GroundTileWindow = GroundTileWindow.WHOLE,
 )
 
+/** ADR 0113: where this tile's waves start, or `null` for a Mercator cap instance, which draws none. */
+internal fun SceneGroundTile.waveAddress(): GroundWaveAddress? =
+    if (instance.cap != null) null else GroundWaveAddress(instance.lod, instance.canonicalX, instance.tileY)
+
 /** Whether this tile is in its world's top or bottom row, from which a globe hangs a polar cap (ADR 0104). */
 internal fun SceneGroundTile.isPolarRowTile(): Boolean =
     instance.tileY.toLong() == 0L || instance.tileY.toLong() == (1L shl instance.lod) - 1L
@@ -1238,6 +1242,7 @@ internal class SceneContent(
                     blendWorldStripSide = tile.blendWorldStrips?.sidePx?.toFloat() ?: 1f,
                     waterMask = tile.waterMask,
                     waterWindow = tile.waterWindow,
+                    waveAddress = tile.waveAddress(),
                     elevation = tile.elevation?.let { demTile ->
                         val tileDem = groundTileDemOf(demTile, tile.instance.lod)
                         MercatorGroundTileDem(
@@ -1279,6 +1284,7 @@ internal class SceneContent(
                     elevation = tileDem,
                     waterMask = tile.waterMask,
                     waterWindow = tile.waterWindow,
+                    waveAddress = tile.waveAddress(),
                 )
                 // A top- or bottom-row tile also paints the cap above or below it, because web Mercator
                 // ends at 85.0511 degrees and a sphere shows the hole that leaves. At lod 0 one tile is

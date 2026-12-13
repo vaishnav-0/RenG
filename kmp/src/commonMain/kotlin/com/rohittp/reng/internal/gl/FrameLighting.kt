@@ -70,6 +70,9 @@ internal fun adr0026ModelLight(camera: ResolvedFrameCamera): ModelLight = ModelL
  *   exponent when the frame has no rim.
  * - [specular] is ADR 0098's `(strength, shininess)`; `(0, 1)` when the lighting carries none. Only a
  *   program that reads a water mask declares it, so a frame without one never sets it.
+ * - [glint] is ADR 0113's direction toward the glint's light in view space: [direction] itself unless the
+ *   specular names its own, so a frame that names none mirrors exactly the light it mirrored before.
+ * - [wavePole] is ADR 0113's map north in view space, from which the waves' tangents are built.
  */
 internal class GroundLightingFrame(
     val clipToView: FloatArray,
@@ -79,12 +82,15 @@ internal class GroundLightingFrame(
     val limb: FloatArray,
     val rim: FloatArray,
     val specular: FloatArray = floatArrayOf(0f, 1f),
+    val glint: FloatArray = direction,
+    val wavePole: FloatArray = floatArrayOf(0f, 0f, 1f),
 ) {
     init {
         require(clipToView.size == 16 && normalToView.size == 16) { "lighting matrices carry sixteen values" }
         require(direction.size == 3 && terms.size == 4 && limb.size == 2 && rim.size == 4 && specular.size == 2) {
             "lighting vectors carry their documented component counts"
         }
+        require(glint.size == 3 && wavePole.size == 3) { "lighting vectors carry their documented component counts" }
     }
 }
 
@@ -132,6 +138,11 @@ internal fun resolveFrameLighting(
                 lighting.specular?.strength ?: 0f,
                 lighting.specular?.shininess ?: 1f,
             ),
+            glint = lighting.specular?.direction?.let { glint ->
+                val unit = normalised(DoubleVector3(glint.x, glint.y, glint.z))
+                floatArrayOf(unit.x.toFloat(), unit.y.toFloat(), unit.z.toFloat())
+            } ?: directionFloats,
+            wavePole = wavePoleView(camera),
         )
     }
     return FrameLighting(
@@ -211,6 +222,23 @@ internal fun normalToViewMatrix(camera: ResolvedFrameCamera): DoubleMatrix4 {
         full[1, 0], full[1, 1], full[1, 2], 0.0,
         full[2, 0], full[2, 1], full[2, 2], 0.0,
         0.0, 0.0, 0.0, 1.0,
+    )
+}
+
+/**
+ * ADR 0113's map north in view space: the globe's axis (globe-fixed `z`) on a globe and the map's north (`y` of
+ * its east/north/up axes) on a flat frame, both through [normalToViewMatrix].
+ */
+internal fun wavePoleView(camera: ResolvedFrameCamera): FloatArray {
+    val rotation = normalToViewMatrix(camera)
+    val axis = when (camera) {
+        is ResolvedGlobeCamera -> 2
+        is ResolvedMercatorCamera -> 1
+    }
+    return floatArrayOf(
+        rotation[0, axis].toFloat(),
+        rotation[1, axis].toFloat(),
+        rotation[2, axis].toFloat(),
     )
 }
 

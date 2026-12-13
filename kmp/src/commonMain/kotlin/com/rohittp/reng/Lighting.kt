@@ -313,29 +313,47 @@ public class Rim(
  * zero wherever the surface faces away from the light (`N.L <= 0`), so the night side of a sunlit
  * globe never glints, and zero on land, because land has no mask.
  *
+ * With [WaterTreatment.waves] (ADR 0113), `N` is the rippled water's normal and `shininess` is widened
+ * by the slope variance its waves average away at the pixel's scale.
+ *
  * @property strength How bright the glint is at its peak; non-negative. `0` adds nothing.
  * @property shininess How tight the glint is; positive. Larger is a smaller, sharper highlight.
+ * @property direction Where the glint's own light is, fixed to the camera exactly as
+ *   [LightAnchor.Camera.direction] is (view space, `z` toward the viewer, normalised when drawn), or
+ *   `null` (the default) for the frame's light (ADR 0113). The diffuse light keeps the frame's
+ *   [Lighting.anchor] either way, so a studio key light may sit at the upper right while the sea
+ *   mirrors a light nearer the lens. It must not be the zero vector.
  */
 @kotlinx.serialization.Serializable(with = SpecularSerializer::class)
-public class Specular(strength: Float, shininess: Float = DEFAULT_SHININESS) {
+public class Specular(strength: Float, shininess: Float = DEFAULT_SHININESS, direction: Vector3? = null) {
     public val strength: Float
     public val shininess: Float
+    public val direction: Vector3?
 
     init {
         val validatedStrength = canonicalFloat(strength, "strength")
         require(validatedStrength >= 0f) { "strength must be non-negative" }
         val validatedShininess = canonicalFloat(shininess, "shininess")
         require(validatedShininess > 0f) { "shininess must be positive" }
+        if (direction != null) {
+            val length = sqrt(
+                direction.x * direction.x + direction.y * direction.y + direction.z * direction.z,
+            )
+            require(length > 0.0 && length.isFinite()) { "a glint direction must be a non-zero finite vector" }
+        }
         this.strength = validatedStrength
         this.shininess = validatedShininess
+        this.direction = direction
     }
 
     override fun equals(other: Any?): Boolean =
-        other is Specular && strength == other.strength && shininess == other.shininess
+        other is Specular && strength == other.strength && shininess == other.shininess &&
+            direction == other.direction
 
-    override fun hashCode(): Int = 31 * strength.hashCode() + shininess.hashCode()
+    override fun hashCode(): Int =
+        31 * strength.hashCode() + shininess.hashCode() + 961 * (direction?.hashCode() ?: 0)
 
-    override fun toString(): String = "Specular(strength=$strength, shininess=$shininess)"
+    override fun toString(): String = "Specular(strength=$strength, shininess=$shininess, direction=$direction)"
 
     public companion object {
         /** A glint a few degrees across on a globe: tight enough to read as the sun, not as a haze. */

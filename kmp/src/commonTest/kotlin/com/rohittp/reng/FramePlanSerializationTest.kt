@@ -130,7 +130,7 @@ class FramePlanSerializationTest {
                     limbDarkening = LimbDarkening(strength = 0.4f, exponent = 0.75f),
                     rim = Rim(red = 0.25f, green = 0.5f, blue = 1f, strength = 0.8f, exponent = 3f),
                     fadeZooms = 4.5..6.0,
-                    specular = Specular(strength = 0.35f, shininess = 16f),
+                    specular = Specular(strength = 0.35f, shininess = 16f, direction = Vector3(0.4, 0.7, 0.6)),
                 ),
                 water = WaterTreatment(
                     red = 0.05f,
@@ -139,6 +139,7 @@ class FramePlanSerializationTest {
                     strength = 0.75f,
                     detail = 0.25f,
                     shallows = WaterShallows(red = 0.4f, green = 0.8f, blue = 0.95f, depthMetres = 1500f),
+                    waves = WaterWaves(strength = 0.3f, wavelengthMetres = 25_000f, speedMetresPerSecond = 4f, timeSeconds = 12.5),
                 ),
                 lines = listOf(
                     Line3D(
@@ -217,6 +218,8 @@ class FramePlanSerializationTest {
             "waterMask", "resolution", "specular", "shininess", "water",
             // ADR 0107
             "detail", "shallows", "depthMetres",
+            // ADR 0113
+            "waves", "wavelengthMetres", "speedMetresPerSecond",
             // ADR 0100
             "terrainExaggeration",
             // ADR 0101

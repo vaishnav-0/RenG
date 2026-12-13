@@ -28,6 +28,18 @@ internal const val GROUND_LIGHT_RIM_UNIFORM_NAME: String = "rengGroundLightRim"
 /** ADR 0098's `(strength, shininess)`, declared only in a lit program that also reads a water mask. */
 internal const val GROUND_LIGHT_SPECULAR_UNIFORM_NAME: String = "rengGroundLightSpecular"
 
+/**
+ * ADR 0113's glint light: the unit view-space direction the water's glint mirrors, which is the frame's
+ * light unless `Specular.direction` names another. Declared beside [GROUND_LIGHT_SPECULAR_UNIFORM_NAME].
+ */
+internal const val GROUND_LIGHT_GLINT_UNIFORM_NAME: String = "rengGroundLightGlint"
+
+/**
+ * ADR 0113's map north for the wave tangents, in view space: the globe's axis on a globe, the map's north on a
+ * flat frame. East is `cross(pole, N)` and north `cross(N, east)` at every fragment.
+ */
+internal const val GROUND_WAVE_POLE_UNIFORM_NAME: String = "rengGroundWavePole"
+
 /** The Mercator ground's geometric normal: the map's own up, in its east/north/up axes. */
 internal const val MERCATOR_GROUND_UP_GLSL: String = "vec3(0.0, 0.0, 1.0)"
 
@@ -136,6 +148,10 @@ internal val GROUND_LIGHTING_GLSL: String = groundLightingGlsl(specular = false)
  * its clamp, with `N` the geometric normal (`rengGroundLimbNormal`) and the whole term zero where
  * `N.L <= 0`. It sits inside `mix(colour, lit, weight)`, so `Lighting.fadeZooms` fades it with the rest.
  *
+ * ADR 0113: the glint mirrors [GROUND_LIGHT_GLINT_UNIFORM_NAME] (the frame light unless `Specular.direction`
+ * names its own), and where the tile's wave span is above 0 its `N` is rippled by [GROUND_WAVES_GLSL], whose
+ * slope variance also widens the lobe. Diffuse shading keeps the geometric normal.
+ *
  * Built from one template so the specular variant cannot drift from the shipped one: without
  * [specular] every added line is the empty string.
  */
@@ -144,7 +160,7 @@ internal fun groundLightingGlsl(specular: Boolean): String =
         "uniform vec4 $GROUND_LIGHT_TERMS_UNIFORM_NAME;\n" +
         "uniform vec2 $GROUND_LIGHT_LIMB_UNIFORM_NAME;\n" +
         "uniform vec4 $GROUND_LIGHT_RIM_UNIFORM_NAME;\n" +
-        (if (specular) "uniform vec2 $GROUND_LIGHT_SPECULAR_UNIFORM_NAME;\n" else "") +
+        (if (specular) "uniform vec2 $GROUND_LIGHT_SPECULAR_UNIFORM_NAME;\n" + GROUND_WAVES_GLSL else "") +
         "in vec3 rengGroundViewPosition;\n" +
         "in vec3 rengGroundLimbNormal;\n" +
         "in vec3 rengGroundLightNormal;\n" +
@@ -162,10 +178,15 @@ internal fun groundLightingGlsl(specular: Boolean): String =
         "colour.a;\n" +
         (
             if (specular) {
-                "    float incidence = dot(limbNormal, $GROUND_LIGHT_DIRECTION_UNIFORM_NAME);\n" +
-                    "    vec3 mirrored = reflect(-$GROUND_LIGHT_DIRECTION_UNIFORM_NAME, limbNormal);\n" +
-                    "    float glint = incidence > 0.0 ? $GROUND_LIGHT_SPECULAR_UNIFORM_NAME.x * " +
-                    "pow(max(dot(mirrored, toEye), 0.0), $GROUND_LIGHT_SPECULAR_UNIFORM_NAME.y) : 0.0;\n" +
+                "    vec3 glintNormal = limbNormal;\n" +
+                    "    vec2 glintTerms = $GROUND_LIGHT_SPECULAR_UNIFORM_NAME;\n" +
+                    "    if ($GROUND_WAVE_SPAN_UNIFORM_NAME > 0.0) {\n" +
+                    "        glintTerms = rengGroundWaved(limbNormal, water, glintTerms, glintNormal);\n" +
+                    "    }\n" +
+                    "    float incidence = dot(glintNormal, $GROUND_LIGHT_GLINT_UNIFORM_NAME);\n" +
+                    "    vec3 mirrored = reflect(-$GROUND_LIGHT_GLINT_UNIFORM_NAME, glintNormal);\n" +
+                    "    float glint = incidence > 0.0 ? glintTerms.x * " +
+                    "pow(max(dot(mirrored, toEye), 0.0), glintTerms.y) : 0.0;\n" +
                     "    rim += vec3(glint * water * colour.a);\n"
             } else {
                 ""
@@ -187,6 +208,10 @@ internal class GroundLightingUniformLocations(
     val rim: Int,
     /** ADR 0098's specular term; `-1` in a program that reads no water mask. */
     val specular: Int = -1,
+    /** ADR 0113's glint direction, declared with [specular]. */
+    val glint: Int = -1,
+    /** ADR 0113's wave pole, declared with [specular]. */
+    val wavePole: Int = -1,
 )
 
 internal fun resolveGroundLightingUniforms(binding: GlBinding, program: Int): GroundLightingUniformLocations =
@@ -198,6 +223,8 @@ internal fun resolveGroundLightingUniforms(binding: GlBinding, program: Int): Gr
         limb = binding.getUniformLocation(program, GROUND_LIGHT_LIMB_UNIFORM_NAME),
         rim = binding.getUniformLocation(program, GROUND_LIGHT_RIM_UNIFORM_NAME),
         specular = binding.getUniformLocation(program, GROUND_LIGHT_SPECULAR_UNIFORM_NAME),
+        glint = binding.getUniformLocation(program, GROUND_LIGHT_GLINT_UNIFORM_NAME),
+        wavePole = binding.getUniformLocation(program, GROUND_WAVE_POLE_UNIFORM_NAME),
     )
 
 /**
@@ -224,4 +251,8 @@ internal fun bindGroundLightingFrame(
         binding.uniform4f(locations.rim, frame.rim[0], frame.rim[1], frame.rim[2], frame.rim[3])
     }
     if (locations.specular >= 0) binding.uniform2f(locations.specular, frame.specular[0], frame.specular[1])
+    if (locations.glint >= 0) binding.uniform3f(locations.glint, frame.glint[0], frame.glint[1], frame.glint[2])
+    if (locations.wavePole >= 0) {
+        binding.uniform3f(locations.wavePole, frame.wavePole[0], frame.wavePole[1], frame.wavePole[2])
+    }
 }

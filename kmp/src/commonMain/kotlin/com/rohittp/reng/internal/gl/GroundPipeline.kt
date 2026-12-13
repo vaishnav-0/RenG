@@ -1406,6 +1406,8 @@ internal class ResolvedGroundTile(
     val waterMask: Int? = null,
     /** Which part of [waterMask] this tile occupies; an ancestor's mask is read through a window. */
     val waterWindow: GroundTileWindow = GroundTileWindow.WHOLE,
+    /** ADR 0113's Web Mercator address for the waves' origin; `null` for a polar cap, which draws none. */
+    val waveAddress: GroundWaveAddress? = null,
 ) {
     init {
         require(uvV.size == 2) { "a ground tile carries two texture v coordinates" }
@@ -1746,6 +1748,8 @@ internal fun drawGround(
                 mask = tile.waterMask,
                 window = tile.waterWindow,
                 fallbackTexture = tile.texture,
+                waves = water.waves,
+                waveAddress = tile.waveAddress,
             )
         }
         // Bind the target first so selecting unit zero also establishes the final active unit.

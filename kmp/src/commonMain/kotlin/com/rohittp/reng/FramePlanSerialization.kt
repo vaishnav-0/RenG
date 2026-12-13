@@ -406,6 +406,7 @@ private class WaterTreatmentSurrogate(
     @SerialName("strength") val strength: Float = 1f,
     @SerialName("detail") val detail: Float = WaterTreatment.DEFAULT_DETAIL,
     @SerialName("shallows") val shallows: WaterShallows? = null,
+    @SerialName("waves") val waves: WaterWaves? = null,
 )
 
 internal object WaterTreatmentSerializer : KSerializer<WaterTreatment> {
@@ -414,12 +415,38 @@ internal object WaterTreatmentSerializer : KSerializer<WaterTreatment> {
     override fun serialize(encoder: Encoder, value: WaterTreatment) {
         encoder.encodeSerializableValue(
             delegate,
-            WaterTreatmentSurrogate(value.red, value.green, value.blue, value.strength, value.detail, value.shallows),
+            WaterTreatmentSurrogate(
+                value.red, value.green, value.blue, value.strength, value.detail, value.shallows, value.waves,
+            ),
         )
     }
     override fun deserialize(decoder: Decoder): WaterTreatment {
         val it = decoder.decodeSerializableValue(delegate)
-        return WaterTreatment(it.red, it.green, it.blue, it.strength, it.detail, it.shallows)
+        return WaterTreatment(it.red, it.green, it.blue, it.strength, it.detail, it.shallows, it.waves)
+    }
+}
+
+@Serializable
+@SerialName("WaterWaves")
+private class WaterWavesSurrogate(
+    @SerialName("strength") val strength: Float,
+    @SerialName("wavelengthMetres") val wavelengthMetres: Float,
+    @SerialName("speedMetresPerSecond") val speedMetresPerSecond: Float = 0f,
+    @SerialName("timeSeconds") val timeSeconds: Double = 0.0,
+)
+
+internal object WaterWavesSerializer : KSerializer<WaterWaves> {
+    private val delegate = WaterWavesSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: WaterWaves) {
+        encoder.encodeSerializableValue(
+            delegate,
+            WaterWavesSurrogate(value.strength, value.wavelengthMetres, value.speedMetresPerSecond, value.timeSeconds),
+        )
+    }
+    override fun deserialize(decoder: Decoder): WaterWaves {
+        val it = decoder.decodeSerializableValue(delegate)
+        return WaterWaves(it.strength, it.wavelengthMetres, it.speedMetresPerSecond, it.timeSeconds)
     }
 }
 
@@ -935,17 +962,18 @@ internal object RimSerializer : KSerializer<Rim> {
 private class SpecularSurrogate(
     @SerialName("strength") val strength: Float,
     @SerialName("shininess") val shininess: Float = Specular.DEFAULT_SHININESS,
+    @SerialName("direction") val direction: Vector3? = null,
 )
 
 internal object SpecularSerializer : KSerializer<Specular> {
     private val delegate = SpecularSurrogate.serializer()
     override val descriptor: SerialDescriptor = delegate.descriptor
     override fun serialize(encoder: Encoder, value: Specular) {
-        encoder.encodeSerializableValue(delegate, SpecularSurrogate(value.strength, value.shininess))
+        encoder.encodeSerializableValue(delegate, SpecularSurrogate(value.strength, value.shininess, value.direction))
     }
     override fun deserialize(decoder: Decoder): Specular {
         val it = decoder.decodeSerializableValue(delegate)
-        return Specular(it.strength, it.shininess)
+        return Specular(it.strength, it.shininess, it.direction)
     }
 }
 

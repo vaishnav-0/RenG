@@ -1243,9 +1243,10 @@ public final class com/rohittp/reng/ShaderValue$Vec4$Companion {
 public final class com/rohittp/reng/Specular {
 	public static final field Companion Lcom/rohittp/reng/Specular$Companion;
 	public static final field DEFAULT_SHININESS F
-	public fun <init> (FF)V
-	public synthetic fun <init> (FFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (FFLcom/rohittp/reng/Vector3;)V
+	public synthetic fun <init> (FFLcom/rohittp/reng/Vector3;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDirection ()Lcom/rohittp/reng/Vector3;
 	public final fun getShininess ()F
 	public final fun getStrength ()F
 	public fun hashCode ()I
@@ -1431,8 +1432,8 @@ public final class com/rohittp/reng/WaterShallows$Companion {
 public final class com/rohittp/reng/WaterTreatment {
 	public static final field Companion Lcom/rohittp/reng/WaterTreatment$Companion;
 	public static final field DEFAULT_DETAIL F
-	public fun <init> (FFFFFLcom/rohittp/reng/WaterShallows;)V
-	public synthetic fun <init> (FFFFFLcom/rohittp/reng/WaterShallows;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (FFFFFLcom/rohittp/reng/WaterShallows;Lcom/rohittp/reng/WaterWaves;)V
+	public synthetic fun <init> (FFFFFLcom/rohittp/reng/WaterShallows;Lcom/rohittp/reng/WaterWaves;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBlue ()F
 	public final fun getDetail ()F
@@ -1440,11 +1441,29 @@ public final class com/rohittp/reng/WaterTreatment {
 	public final fun getRed ()F
 	public final fun getShallows ()Lcom/rohittp/reng/WaterShallows;
 	public final fun getStrength ()F
+	public final fun getWaves ()Lcom/rohittp/reng/WaterWaves;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/rohittp/reng/WaterTreatment$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/rohittp/reng/WaterWaves {
+	public static final field Companion Lcom/rohittp/reng/WaterWaves$Companion;
+	public fun <init> (FFFD)V
+	public synthetic fun <init> (FFFDILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSpeedMetresPerSecond ()F
+	public final fun getStrength ()F
+	public final fun getTimeSeconds ()D
+	public final fun getWavelengthMetres ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/rohittp/reng/WaterWaves$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 

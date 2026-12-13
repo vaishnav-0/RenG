@@ -1524,8 +1524,10 @@ final class com.rohittp.reng/ShaderPair { // com.rohittp.reng/ShaderPair|null[0]
 }
 
 final class com.rohittp.reng/Specular { // com.rohittp.reng/Specular|null[0]
-    constructor <init>(kotlin/Float, kotlin/Float = ...) // com.rohittp.reng/Specular.<init>|<init>(kotlin.Float;kotlin.Float){}[0]
+    constructor <init>(kotlin/Float, kotlin/Float = ..., com.rohittp.reng/Vector3? = ...) // com.rohittp.reng/Specular.<init>|<init>(kotlin.Float;kotlin.Float;com.rohittp.reng.Vector3?){}[0]
 
+    final val direction // com.rohittp.reng/Specular.direction|{}direction[0]
+        final fun <get-direction>(): com.rohittp.reng/Vector3? // com.rohittp.reng/Specular.direction.<get-direction>|<get-direction>(){}[0]
     final val shininess // com.rohittp.reng/Specular.shininess|{}shininess[0]
         final fun <get-shininess>(): kotlin/Float // com.rohittp.reng/Specular.shininess.<get-shininess>|<get-shininess>(){}[0]
     final val strength // com.rohittp.reng/Specular.strength|{}strength[0]
@@ -1760,7 +1762,7 @@ final class com.rohittp.reng/WaterShallows { // com.rohittp.reng/WaterShallows|n
 }
 
 final class com.rohittp.reng/WaterTreatment { // com.rohittp.reng/WaterTreatment|null[0]
-    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ..., kotlin/Float = ..., com.rohittp.reng/WaterShallows? = ...) // com.rohittp.reng/WaterTreatment.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;com.rohittp.reng.WaterShallows?){}[0]
+    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ..., kotlin/Float = ..., com.rohittp.reng/WaterShallows? = ..., com.rohittp.reng/WaterWaves? = ...) // com.rohittp.reng/WaterTreatment.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;com.rohittp.reng.WaterShallows?;com.rohittp.reng.WaterWaves?){}[0]
 
     final val blue // com.rohittp.reng/WaterTreatment.blue|{}blue[0]
         final fun <get-blue>(): kotlin/Float // com.rohittp.reng/WaterTreatment.blue.<get-blue>|<get-blue>(){}[0]
@@ -1774,6 +1776,8 @@ final class com.rohittp.reng/WaterTreatment { // com.rohittp.reng/WaterTreatment
         final fun <get-shallows>(): com.rohittp.reng/WaterShallows? // com.rohittp.reng/WaterTreatment.shallows.<get-shallows>|<get-shallows>(){}[0]
     final val strength // com.rohittp.reng/WaterTreatment.strength|{}strength[0]
         final fun <get-strength>(): kotlin/Float // com.rohittp.reng/WaterTreatment.strength.<get-strength>|<get-strength>(){}[0]
+    final val waves // com.rohittp.reng/WaterTreatment.waves|{}waves[0]
+        final fun <get-waves>(): com.rohittp.reng/WaterWaves? // com.rohittp.reng/WaterTreatment.waves.<get-waves>|<get-waves>(){}[0]
 
     final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/WaterTreatment.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.rohittp.reng/WaterTreatment.hashCode|hashCode(){}[0]
@@ -1784,6 +1788,27 @@ final class com.rohittp.reng/WaterTreatment { // com.rohittp.reng/WaterTreatment
             final fun <get-DEFAULT_DETAIL>(): kotlin/Float // com.rohittp.reng/WaterTreatment.Companion.DEFAULT_DETAIL.<get-DEFAULT_DETAIL>|<get-DEFAULT_DETAIL>(){}[0]
 
         final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/WaterTreatment> // com.rohittp.reng/WaterTreatment.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.rohittp.reng/WaterWaves { // com.rohittp.reng/WaterWaves|null[0]
+    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float = ..., kotlin/Double = ...) // com.rohittp.reng/WaterWaves.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Double){}[0]
+
+    final val speedMetresPerSecond // com.rohittp.reng/WaterWaves.speedMetresPerSecond|{}speedMetresPerSecond[0]
+        final fun <get-speedMetresPerSecond>(): kotlin/Float // com.rohittp.reng/WaterWaves.speedMetresPerSecond.<get-speedMetresPerSecond>|<get-speedMetresPerSecond>(){}[0]
+    final val strength // com.rohittp.reng/WaterWaves.strength|{}strength[0]
+        final fun <get-strength>(): kotlin/Float // com.rohittp.reng/WaterWaves.strength.<get-strength>|<get-strength>(){}[0]
+    final val timeSeconds // com.rohittp.reng/WaterWaves.timeSeconds|{}timeSeconds[0]
+        final fun <get-timeSeconds>(): kotlin/Double // com.rohittp.reng/WaterWaves.timeSeconds.<get-timeSeconds>|<get-timeSeconds>(){}[0]
+    final val wavelengthMetres // com.rohittp.reng/WaterWaves.wavelengthMetres|{}wavelengthMetres[0]
+        final fun <get-wavelengthMetres>(): kotlin/Float // com.rohittp.reng/WaterWaves.wavelengthMetres.<get-wavelengthMetres>|<get-wavelengthMetres>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/WaterWaves.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.rohittp.reng/WaterWaves.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.rohittp.reng/WaterWaves.toString|toString(){}[0]
+
+    final object Companion { // com.rohittp.reng/WaterWaves.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/WaterWaves> // com.rohittp.reng/WaterWaves.Companion.serializer|serializer(){}[0]
     }
 }
 

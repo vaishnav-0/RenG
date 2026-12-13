@@ -119,6 +119,11 @@ internal fun runWaterReadbackSuite(
         case("detail zero draws the flat tint, and half detail keeps half the imagery's modulation") { assertDetailFlattensTheImagery(fixture) }
         case("shallows colour the water by its unfloored DEM depth, and only on terrain") { assertShallowsFollowTheDepth(fixture) }
         case("shallows read the DEM's depth interpolated between texel centres, not a texel per vertex") { assertShallowsInterpolateTheDepth(fixture) }
+        case("waves of strength zero and a glint direction equal to the light change no byte") { assertCalmWavesAreIdentity(fixture) }
+        case("a glint direction moves the glint's peak to where it predicts") { assertGlintDirectionMovesThePeak(fixture) }
+        case("resolved waves break the glint into texture on water and leave land alone") { assertWavesTextureTheGlint(fixture) }
+        case("sub-pixel waves widen the glint into a dimmer, broader sheen") { assertFineWavesWidenTheGlint(fixture) }
+        case("moving waves drift with the consumer's clock, and still waves ignore it") { assertWavesDriftWithTime(fixture) }
     } finally {
         renderer.close()
         binding.deleteFramebuffers(1, intArrayOf(target))
@@ -133,7 +138,7 @@ internal fun runWaterReadbackSuite(
 /** 256, as `LightingReadbackSuite` explains: the zoom-1 globe is a disc inscribed in it. */
 internal const val WATER_READBACK_PIXELS: Int = 256
 
-private const val WATER_CASE_COUNT: Int = 10
+private const val WATER_CASE_COUNT: Int = 15
 
 /** The basemap's grey, and therefore every untreated, unlit ground pixel. */
 private const val GREY: Int = 128
@@ -564,6 +569,211 @@ private fun classify(place: Place): Surface {
     }
 }
 
+// ---- ADR 0113: rippled water ------------------------------------------------------------------------
+
+private val WAVE_LIGHT = Lighting(
+    LightAnchor.Camera(Vector3(-0.7, 0.2, 1.0)),
+    ambient = 0.4f,
+    diffuse = 0.4f,
+    specular = Specular(strength = 0.4f, shininess = 32f),
+)
+
+/** Waves of strength zero, and a glint direction equal to the frame's light, are the glinting frame to the byte. */
+private fun assertCalmWavesAreIdentity(fixture: WaterFixture) {
+    val camera = globeCamera(0.0, 0.0)
+    val glinting = fixture.render(globePlan(fixture, camera, lighting = WAVE_LIGHT, basemap = MASK, water = TINT))
+    val calm = fixture.render(
+        globePlan(
+            fixture, camera, lighting = WAVE_LIGHT, basemap = MASK,
+            water = TINT.withWaves(WaterWaves(strength = 0f, wavelengthMetres = 1_000_000f, speedMetresPerSecond = 9f, timeSeconds = 3.0)),
+        ),
+    )
+    assertSameBytes(glinting, calm, "waves of strength zero")
+    val sameDirection = fixture.render(
+        globePlan(
+            fixture, camera, basemap = MASK, water = TINT,
+            lighting = WAVE_LIGHT.withSpecular(Specular(0.4f, 32f, direction = Vector3(-0.7, 0.2, 1.0))),
+        ),
+    )
+    assertSameBytes(glinting, sameDirection, "a glint direction equal to the light's")
+    // And an unlit frame ignores waves altogether: they tilt only the glint.
+    val unlit = fixture.render(globePlan(fixture, camera, basemap = MASK, water = TINT))
+    val unlitWaves = fixture.render(
+        globePlan(fixture, camera, basemap = MASK, water = TINT.withWaves(WaterWaves(0.5f, 1_000_000f))),
+    )
+    assertSameBytes(unlit, unlitWaves, "waves on an unlit frame")
+}
+
+/** A glint direction is mirrored instead of the light: the peak lands where the override predicts. */
+private fun assertGlintDirectionMovesThePeak(fixture: WaterFixture) {
+    val camera = globeCamera(0.0, 0.0)
+    val resolved = fixture.resolveGlobe(camera)
+    val glintLight = Vector3(-0.3, -0.35, 1.0)
+    val lighting = WAVE_LIGHT.withSpecular(Specular(0.4f, 32f, direction = glintLight))
+    val plain = fixture.render(globePlan(fixture, camera, lighting = WAVE_LIGHT.withSpecular(null)))
+    val glinting = fixture.render(globePlan(fixture, camera, lighting = lighting, basemap = MASK))
+    var predicted = Triple(-1, -1, -1.0)
+    var measured = Triple(-1, -1, -1)
+    for (row in 0 until WATER_READBACK_PIXELS) {
+        for (column in 0 until WATER_READBACK_PIXELS) {
+            val place = fixture.placeOf(resolved, column, row) ?: continue
+            if (classify(place) == Surface.WATER) {
+                val glint = fixture.predictedGlint(resolved, lighting, column, row)
+                if (glint > predicted.third) predicted = Triple(column, row, glint)
+            }
+            val added = glinting.pixel(column, row)[0] - plain.pixel(column, row)[0]
+            if (added > measured.third) measured = Triple(column, row, added)
+        }
+    }
+    println("RenG water readback: glint direction predicted peak $predicted, measured $measured")
+    assertTrue(predicted.third > 0.3, "the fixture's predicted peak must be a strong glint: $predicted")
+    val distance = sqrt(
+        ((measured.first - predicted.first).toDouble()).pow(2) + ((measured.second - predicted.second).toDouble()).pow(2),
+    )
+    assertTrue(distance <= 3.0, "the glint must peak where its own direction predicts: measured $measured, predicted $predicted")
+    // The light's own mirror point is far from it, so a test that still mirrored the light would fail here.
+    var lightPeak = Triple(-1, -1, -1.0)
+    for (row in 0 until WATER_READBACK_PIXELS) {
+        for (column in 0 until WATER_READBACK_PIXELS) {
+            val place = fixture.placeOf(resolved, column, row) ?: continue
+            if (classify(place) != Surface.WATER) continue
+            val glint = fixture.predictedGlint(resolved, WAVE_LIGHT, column, row)
+            if (glint > lightPeak.third) lightPeak = Triple(column, row, glint)
+        }
+    }
+    val apart = sqrt(((lightPeak.first - predicted.first).toDouble()).pow(2) + ((lightPeak.second - predicted.second).toDouble()).pow(2))
+    assertTrue(apart > 20.0, "the fixture must separate the two mirror points: light $lightPeak, glint $predicted")
+}
+
+/**
+ * Waves a few pixels long break the glint up: around the flat glint's peak the waved frame varies from pixel to
+ * pixel far more than the smooth lobe does, while every land pixel is the flat-glint frame's to within one level.
+ */
+private fun assertWavesTextureTheGlint(fixture: WaterFixture) {
+    val camera = globeCamera(0.0, 0.0)
+    val resolved = fixture.resolveGlobe(camera)
+    val flat = fixture.render(globePlan(fixture, camera, lighting = WAVE_LIGHT, basemap = MASK, water = TINT))
+    val waved = fixture.render(
+        globePlan(
+            fixture, camera, lighting = WAVE_LIGHT, basemap = MASK,
+            water = TINT.withWaves(WaterWaves(strength = 0.25f, wavelengthMetres = 1_500_000f)),
+        ),
+    )
+    var peak = Triple(-1, -1, -1.0)
+    var worstLand = 0
+    var landSamples = 0
+    for (row in 0 until WATER_READBACK_PIXELS) {
+        for (column in 0 until WATER_READBACK_PIXELS) {
+            val place = fixture.placeOf(resolved, column, row) ?: continue
+            when (classify(place)) {
+                Surface.WATER -> {
+                    val glint = fixture.predictedGlint(resolved, WAVE_LIGHT, column, row)
+                    if (glint > peak.third) peak = Triple(column, row, glint)
+                }
+                Surface.LAND -> {
+                    landSamples += 1
+                    for (channel in 0 until 3) {
+                        worstLand = max(worstLand, abs(waved.pixel(column, row)[channel] - flat.pixel(column, row)[channel]))
+                    }
+                }
+                Surface.COAST -> Unit
+            }
+        }
+    }
+    val flatRoughness = neighbourRoughness(flat, peak.first, peak.second, radius = 24)
+    val wavedRoughness = neighbourRoughness(waved, peak.first, peak.second, radius = 24)
+    println(
+        "RenG water readback: waves around the glint peak $peak: pixel-to-pixel roughness flat $flatRoughness, " +
+            "waved $wavedRoughness; worst land difference $worstLand over $landSamples pixels",
+    )
+    assertTrue(landSamples > 1000, "the camera must see land: $landSamples pixels")
+    assertTrue(worstLand <= 1, "waves must not touch land: worst channel difference $worstLand")
+    assertTrue(
+        wavedRoughness > 4.0 * flatRoughness + 2.0,
+        "waves must break the glint into texture: roughness flat $flatRoughness, waved $wavedRoughness",
+    )
+}
+
+/**
+ * Waves far finer than a pixel average away in the mip chain; their variance widens the glint. The lobe's peak
+ * falls and the area it lights grows, against the same frame drawn flat.
+ */
+private fun assertFineWavesWidenTheGlint(fixture: WaterFixture) {
+    val camera = globeCamera(0.0, 0.0)
+    val plain = fixture.render(globePlan(fixture, camera, lighting = WAVE_LIGHT.withSpecular(null), basemap = MASK, water = TINT))
+    val flat = fixture.render(globePlan(fixture, camera, lighting = WAVE_LIGHT, basemap = MASK, water = TINT))
+    val fine = fixture.render(
+        globePlan(
+            fixture, camera, lighting = WAVE_LIGHT, basemap = MASK,
+            water = TINT.withWaves(WaterWaves(strength = 0.2f, wavelengthMetres = 4_000f)),
+        ),
+    )
+    fun lobe(frame: WaterFrame): Pair<Int, Int> {
+        var peak = 0
+        var lit = 0
+        for (row in 0 until WATER_READBACK_PIXELS) {
+            for (column in 0 until WATER_READBACK_PIXELS) {
+                val added = frame.pixel(column, row)[0] - plain.pixel(column, row)[0]
+                peak = max(peak, added)
+                if (added >= 8) lit += 1
+            }
+        }
+        return peak to lit
+    }
+    val (flatPeak, flatArea) = lobe(flat)
+    val (finePeak, fineArea) = lobe(fine)
+    println("RenG water readback: fine waves: flat glint peak $flatPeak over $flatArea pixels, waved peak $finePeak over $fineArea")
+    assertTrue(flatPeak >= 60, "the flat glint must be strong: $flatPeak")
+    assertTrue(finePeak < flatPeak - 10, "sub-pixel waves must lower the glint's peak: flat $flatPeak, waved $finePeak")
+    assertTrue(fineArea > 3 * flatArea / 2, "sub-pixel waves must widen the glint: flat $flatArea pixels, waved $fineArea")
+    val roughness = neighbourRoughness(fine, WATER_READBACK_PIXELS / 2, WATER_READBACK_PIXELS / 2, radius = 30)
+    assertTrue(roughness < 2.0, "sub-pixel waves must average into a smooth sheen, not alias: roughness $roughness")
+}
+
+/** With a speed, a later time draws different water; without one, the time is ignored. */
+private fun assertWavesDriftWithTime(fixture: WaterFixture) {
+    val camera = globeCamera(0.0, 0.0)
+    fun at(speed: Float, time: Double): WaterFrame = fixture.render(
+        globePlan(
+            fixture, camera, lighting = WAVE_LIGHT, basemap = MASK,
+            water = TINT.withWaves(WaterWaves(0.25f, 1_500_000f, speedMetresPerSecond = speed, timeSeconds = time)),
+        ),
+    )
+    assertSameBytes(at(0f, 0.0), at(0f, 7.5), "still waves at a later time")
+    val before = at(20_000f, 0.0)
+    val after = at(20_000f, 7.5)
+    val differing = (0 until WATER_READBACK_PIXELS * WATER_READBACK_PIXELS).count { index ->
+        val column = index % WATER_READBACK_PIXELS
+        val row = index / WATER_READBACK_PIXELS
+        abs(before.pixel(column, row)[0] - after.pixel(column, row)[0]) > 2
+    }
+    println("RenG water readback: moving waves: $differing pixels changed by more than 2 levels")
+    assertTrue(differing > 200, "moving waves must move: $differing pixels changed")
+}
+
+/**
+ * The mean absolute second difference of red along rows in a square around a pixel: zero on any linear ramp, so
+ * a smooth glint lobe reads near zero and texture does not.
+ */
+private fun neighbourRoughness(frame: WaterFrame, column: Int, row: Int, radius: Int): Double {
+    var sum = 0.0
+    var count = 0
+    for (r in (row - radius).coerceAtLeast(0)..(row + radius).coerceAtMost(WATER_READBACK_PIXELS - 1)) {
+        for (c in (column - radius).coerceAtLeast(1) until (column + radius).coerceAtMost(WATER_READBACK_PIXELS - 1)) {
+            val a = frame.pixel(c - 1, r)
+            val b = frame.pixel(c, r)
+            val d = frame.pixel(c + 1, r)
+            if (a.contentEquals(ABSENT) || b.contentEquals(ABSENT) || d.contentEquals(ABSENT)) continue
+            sum += abs(a[0] - 2 * b[0] + d[0])
+            count += 1
+        }
+    }
+    return if (count == 0) 0.0 else sum / count
+}
+
+private fun WaterTreatment.withWaves(waves: WaterWaves?): WaterTreatment =
+    WaterTreatment(red, green, blue, strength, detail, shallows, waves)
+
 // ---- the fixture -------------------------------------------------------------------------------------
 
 private class WaterFixture(
@@ -647,7 +857,13 @@ private class WaterFixture(
         return Place(asin(normal.z.coerceIn(-1.0, 1.0)) * 180.0 / PI, atan2(normal.y, normal.x) * 180.0 / PI)
     }
 
-    private class ViewGeometry(val normal: DoubleVector3, val toEye: DoubleVector3, val light: DoubleVector3)
+    private class ViewGeometry(
+        val normal: DoubleVector3,
+        val toEye: DoubleVector3,
+        val light: DoubleVector3,
+        /** ADR 0113's glint light, when the specular names one. */
+        val glint: DoubleVector3? = null,
+    )
 
     private fun viewGeometry(camera: ResolvedGlobeCamera, lighting: Lighting, column: Int, row: Int): ViewGeometry {
         val normal = requireNotNull(normalAt(camera, column, row)) { "a predicted pixel must be on the globe" }
@@ -663,6 +879,7 @@ private class WaterFixture(
             normal = unit(rotate(toView, normal)),
             toEye = unit(position * -1.0),
             light = unit(DoubleVector3(anchor.direction.x, anchor.direction.y, anchor.direction.z)),
+            glint = lighting.specular?.direction?.let { unit(DoubleVector3(it.x, it.y, it.z)) },
         )
     }
 
@@ -670,9 +887,10 @@ private class WaterFixture(
     fun predictedGlint(camera: ResolvedGlobeCamera, lighting: Lighting, column: Int, row: Int): Double {
         val specular = requireNotNull(lighting.specular)
         val view = viewGeometry(camera, lighting, column, row)
-        val incidence = view.normal.dot(view.light)
+        val light = view.glint ?: view.light
+        val incidence = view.normal.dot(light)
         if (incidence <= 0.0) return 0.0
-        val mirrored = view.light * -1.0 + view.normal * (2.0 * incidence)
+        val mirrored = light * -1.0 + view.normal * (2.0 * incidence)
         return specular.strength * max(mirrored.dot(view.toEye), 0.0).pow(specular.shininess.toDouble())
     }
 

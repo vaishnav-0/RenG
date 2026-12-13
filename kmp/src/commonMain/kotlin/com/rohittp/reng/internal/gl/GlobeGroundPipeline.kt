@@ -1072,6 +1072,8 @@ internal class ResolvedGlobeGroundTile(
      * when no strip resolved this frame and it draws its collapsed edge; never read for a tile.
      */
     val polarCapStrips: GlobePolarCapStrips? = null,
+    /** ADR 0113's Web Mercator address for the waves' origin; `null` for a polar cap, which draws none. */
+    val waveAddress: GroundWaveAddress? = null,
 ) {
     init {
         require(edges.size == 4) { "a globe ground tile carries four edges" }
@@ -1426,6 +1428,8 @@ internal fun drawGlobeGround(
                 mask = tile.waterMask,
                 window = tile.waterWindow,
                 fallbackTexture = tile.texture,
+                waves = water.waves,
+                waveAddress = tile.waveAddress,
             )
         }
         if (pipeline.polarCap) {

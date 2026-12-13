@@ -130,7 +130,7 @@ private const val GROUND_TILE_UV_LOCAL: String = "vec2 rengGroundTileUv"
  * `rengGroundElevationMetres` -- the stage also writes ADR 0112's DEM coordinate
  * ([GROUND_WATER_DEPTH_VERTEX_GLSL]), from which the fragment stage reads the shallows' depth.
  */
-internal fun wateredGroundVertexSource(source: String, demGrid: String? = null): String {
+internal fun wateredGroundVertexSource(source: String, demGrid: String? = null, waves: Boolean = false): String {
     require(source.indexOf(MAIN_OPENING) >= 0 && source.indexOf(MAIN_OPENING) == source.lastIndexOf(MAIN_OPENING)) {
         "a watered ground vertex stage wraps exactly one main"
     }
@@ -144,10 +144,12 @@ internal fun wateredGroundVertexSource(source: String, demGrid: String? = null):
     val declarations =
         "uniform vec3 $GROUND_WATER_WINDOW_UNIFORM_NAME;\n" +
             "out vec2 rengGroundWaterUv;\n" +
-            (if (demGrid != null) GROUND_WATER_DEPTH_VERTEX_GLSL else "")
+            (if (demGrid != null) GROUND_WATER_DEPTH_VERTEX_GLSL else "") +
+            (if (waves) "out vec2 $GROUND_WAVE_UV_VARYING_NAME;\n" else "")
     val tail =
         "    rengGroundWaterUv = rengGroundTileUv * $GROUND_WATER_WINDOW_UNIFORM_NAME.x + " +
             "$GROUND_WATER_WINDOW_UNIFORM_NAME.yz;\n" +
+            (if (waves) "    $GROUND_WAVE_UV_VARYING_NAME = rengGroundTileUv;\n" else "") +
             (if (demGrid != null) "    $GROUND_WATER_DEPTH_VARYING_NAME = rengGroundWaterDemSourceOf($demGrid);\n" else "")
     return source.replace(MAIN_OPENING, declarations + MAIN_OPENING).dropLast(2) + tail + "}\n"
 }
@@ -253,7 +255,12 @@ internal fun treatedGroundShaderPair(
         plain.vertexSource
     }
     return ShaderPair(
-        vertexSource = if (treatment.water) wateredGroundVertexSource(litVertex, demGrid) else litVertex,
+        // ADR 0113: a lit watered twin carries the plain tile coordinate its waves are sampled at.
+        vertexSource = if (treatment.water) {
+            wateredGroundVertexSource(litVertex, demGrid, waves = treatment.lit)
+        } else {
+            litVertex
+        },
         fragmentSource = when (treatment) {
             GroundTreatment.PLAIN -> error("handled above")
             GroundTreatment.LIT -> litGroundFragmentSource(unshadedFragment)
@@ -275,6 +282,11 @@ internal class GroundWaterUniformLocations(
     val detail: Int = -1,
     /** ADR 0107's shallows; `-1` in a program whose ground is not displaced. */
     val shallows: Int = -1,
+    /** ADR 0113's wave texture, tile origin, span and strength; `-1` in an unlit watered program. */
+    val waveTexture: Int = -1,
+    val waveTile: Int = -1,
+    val waveSpan: Int = -1,
+    val waveStrength: Int = -1,
 )
 
 internal fun resolveGroundWaterUniforms(binding: GlBinding, program: Int): GroundWaterUniformLocations =
@@ -285,6 +297,10 @@ internal fun resolveGroundWaterUniforms(binding: GlBinding, program: Int): Groun
         tint = binding.getUniformLocation(program, GROUND_WATER_TINT_UNIFORM_NAME),
         detail = binding.getUniformLocation(program, GROUND_WATER_DETAIL_UNIFORM_NAME),
         shallows = binding.getUniformLocation(program, GROUND_WATER_SHALLOWS_UNIFORM_NAME),
+        waveTexture = binding.getUniformLocation(program, GROUND_WAVE_TEXTURE_UNIFORM_NAME),
+        waveTile = binding.getUniformLocation(program, GROUND_WAVE_TILE_UNIFORM_NAME),
+        waveSpan = binding.getUniformLocation(program, GROUND_WAVE_SPAN_UNIFORM_NAME),
+        waveStrength = binding.getUniformLocation(program, GROUND_WAVE_STRENGTH_UNIFORM_NAME),
     )
 
 /**
@@ -297,6 +313,8 @@ internal class GroundWaterFrame(
     val detail: Float = WaterTreatment.DEFAULT_DETAIL,
     /** ADR 0107's `(red, green, blue, depthMetres)`, all zero when the treatment has no shallows. */
     val shallows: FloatArray = FloatArray(4),
+    /** ADR 0113's waves, or `null` when the treatment has none (or none that draw). */
+    val waves: GroundWaveFrame? = null,
 ) {
     init {
         require(tint.size == 4) { "a water tint carries red, green, blue and strength" }
@@ -304,7 +322,8 @@ internal class GroundWaterFrame(
     }
 
     internal companion object {
-        fun of(treatment: WaterTreatment?): GroundWaterFrame = if (treatment == null) {
+        /** [waveTexture] is asked for only when the treatment's waves would draw, so it is made on first use. */
+        fun of(treatment: WaterTreatment?, waveTexture: (() -> Int)? = null): GroundWaterFrame = if (treatment == null) {
             GroundWaterFrame(floatArrayOf(0f, 0f, 0f, 0f))
         } else {
             GroundWaterFrame(
@@ -312,6 +331,10 @@ internal class GroundWaterFrame(
                 detail = treatment.detail,
                 shallows = treatment.shallows?.let { floatArrayOf(it.red, it.green, it.blue, it.depthMetres) }
                     ?: FloatArray(4),
+                // Without a wave texture provider -- an unlit frame, or one with no glint -- the waves draw nothing.
+                waves = waveTexture?.let { provide ->
+                    treatment.waves?.takeIf { it.strength > 0f }?.let { GroundWaveFrame.of(it, provide()) }
+                },
             )
         }
     }
@@ -334,6 +357,8 @@ internal fun bindGroundWaterFrame(binding: GlBinding, locations: GroundWaterUnif
             frame.shallows[3],
         )
     }
+    if (locations.waveTexture >= 0) binding.uniform1i(locations.waveTexture, GROUND_WAVE_TEXTURE_UNIT)
+    if (locations.waveStrength >= 0) binding.uniform1f(locations.waveStrength, frame.waves?.strength ?: 0f)
 }
 
 /**
@@ -348,9 +373,26 @@ internal fun bindGroundWaterTile(
     mask: Int?,
     window: GroundTileWindow,
     fallbackTexture: Int,
+    waves: GroundWaveFrame? = null,
+    waveAddress: GroundWaveAddress? = null,
 ) {
     if (locations.window >= 0) binding.uniform3f(locations.window, window.scale, window.offsetU, window.offsetV)
     if (locations.present >= 0) binding.uniform1f(locations.present, if (mask == null) 0f else 1f)
+    // ADR 0113: a lit watered program reads its waves' origin and span per tile. A span of 0 -- no waves this
+    // frame, or a polar cap, which has no Mercator address -- skips the waves in the shader, uniformly.
+    if (locations.waveSpan >= 0) {
+        val tile = if (waves != null && waveAddress != null) waves.tileOf(waveAddress) else null
+        binding.uniform1f(locations.waveSpan, tile?.get(4) ?: 0f)
+        if (tile != null && locations.waveTile >= 0) {
+            binding.uniform4f(locations.waveTile, tile[0], tile[1], tile[2], tile[3])
+        }
+        // Unit 8 is touched only by a frame that draws waves; a skipped branch never samples it, so a frame
+        // without waves leaves every texture unit exactly as before ADR 0113.
+        if (waves != null && locations.waveTexture >= 0) {
+            binding.activeTexture(GL_TEXTURE0 + GROUND_WAVE_TEXTURE_UNIT)
+            binding.bindTexture(GL_TEXTURE_2D, waves.texture)
+        }
+    }
     binding.activeTexture(GL_TEXTURE0 + GROUND_WATER_TEXTURE_UNIT)
     binding.bindTexture(GL_TEXTURE_2D, mask ?: fallbackTexture)
 }
