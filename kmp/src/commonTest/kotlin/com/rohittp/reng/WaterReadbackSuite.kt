@@ -119,6 +119,7 @@ internal fun runWaterReadbackSuite(
         case("detail zero draws the flat tint, and half detail keeps half the imagery's modulation") { assertDetailFlattensTheImagery(fixture) }
         case("shallows colour the water by its unfloored DEM depth, and only on terrain") { assertShallowsFollowTheDepth(fixture) }
         case("shallows read the DEM's depth interpolated between texel centres, not a texel per vertex") { assertShallowsInterpolateTheDepth(fixture) }
+        case("a bathymetry ramp colours the water by its interpolated depth, under the shallows, and only on terrain") { assertBathymetryFollowsTheDepth(fixture) }
         case("waves of strength zero and a glint direction equal to the light change no byte") { assertCalmWavesAreIdentity(fixture) }
         case("a glint direction moves the glint's peak to where it predicts") { assertGlintDirectionMovesThePeak(fixture) }
         case("resolved waves break the glint into texture on water and leave land alone") { assertWavesTextureTheGlint(fixture) }
@@ -138,7 +139,7 @@ internal fun runWaterReadbackSuite(
 /** 256, as `LightingReadbackSuite` explains: the zoom-1 globe is a disc inscribed in it. */
 internal const val WATER_READBACK_PIXELS: Int = 256
 
-private const val WATER_CASE_COUNT: Int = 15
+private const val WATER_CASE_COUNT: Int = 16
 
 /** The basemap's grey, and therefore every untreated, unlit ground pixel. */
 private const val GREY: Int = 128
@@ -533,6 +534,79 @@ private fun assertShallowsInterpolateTheDepth(fixture: WaterFixture) {
     assertTrue(worst <= PREDICTION_TOLERANCE, "shelf water must follow the interpolated depth; worst $worst at $worstAt")
 }
 
+/**
+ * ADR 0114's bathymetry ramp on style 5's linear depth: four stops of very different colours over the 0..1100 m the
+ * camera sees, so every interior water pixel must read the stops' piecewise-linear blend at its own longitude's
+ * depth (detail 0, so the flat ramp colour). With shallows as well, the shallows blend from their colour toward
+ * the ramp's by their smoothstep. On the flat style, which has no DEM, the ramp draws the plain tint byte for byte.
+ */
+private fun assertBathymetryFollowsTheDepth(fixture: WaterFixture) {
+    val camera = globeCamera(5.0, -120.0)
+    val resolved = fixture.resolveGlobe(camera)
+    val ramp = WaterBathymetry(
+        listOf(
+            WaterDepthStop(100f, 0.9f, 0.2f, 0.1f),
+            WaterDepthStop(400f, 0.1f, 0.8f, 0.2f),
+            WaterDepthStop(700f, 0.2f, 0.3f, 0.9f),
+            WaterDepthStop(1000f, 0.8f, 0.8f, 0.8f),
+        ),
+    )
+    fun rampAt(depth: Double): DoubleArray {
+        val stops = ramp.stops
+        var colour = doubleArrayOf(stops[0].red.toDouble(), stops[0].green.toDouble(), stops[0].blue.toDouble())
+        for (i in 1 until stops.size) {
+            val t = ((depth - stops[i - 1].depthMetres) / (stops[i].depthMetres - stops[i - 1].depthMetres)).coerceIn(0.0, 1.0)
+            val below = doubleArrayOf(stops[i].red.toDouble(), stops[i].green.toDouble(), stops[i].blue.toDouble())
+            colour = DoubleArray(3) { colour[it] + (below[it] - colour[it]) * t }
+        }
+        return colour
+    }
+    val shallows = WaterShallows(red = 1f, green = 1f, blue = 0f, depthMetres = 250f)
+    val plain = WaterTreatment(TINT.red, TINT.green, TINT.blue, detail = 0f, bathymetry = ramp)
+    val shallowed = WaterTreatment(TINT.red, TINT.green, TINT.blue, detail = 0f, shallows = shallows, bathymetry = ramp)
+    for ((treatment, withShallows) in listOf(plain to false, shallowed to true)) {
+        val frame = fixture.render(
+            globePlan(fixture, camera, basemap = BasemapSelection(style = 5, waterMask = WaterMask(style = 1)), water = treatment, floorMetres = 0.0),
+        )
+        var samples = 0
+        var worst = 0.0
+        var worstAt = ""
+        for (row in 4 until WATER_READBACK_PIXELS step 4) {
+            for (column in 4 until WATER_READBACK_PIXELS step 4) {
+                val place = fixture.interiorPlaceOf(resolved, column, row) ?: continue
+                if (classify(place) != Surface.WATER || place.longitude > -95.0) continue
+                val depth = rampDepthMetres(place.longitude)
+                var colour = rampAt(depth)
+                if (withShallows) {
+                    val t = smoothstep(0.0, shallows.depthMetres.toDouble(), depth)
+                    val shallow = doubleArrayOf(shallows.red.toDouble(), shallows.green.toDouble(), shallows.blue.toDouble())
+                    colour = DoubleArray(3) { shallow[it] + (colour[it] - shallow[it]) * t }
+                }
+                val expected = colour.map { it * 255.0 }.toDoubleArray()
+                val measured = frame.pixel(column, row)
+                val off = (0 until 3).maxOf { abs(measured[it] - expected[it]) }
+                if (off > worst) {
+                    worst = off
+                    worstAt = "($column, $row) $place measured ${measured.describe()} predicted " +
+                        "(${expected[0].roundToInt()},${expected[1].roundToInt()},${expected[2].roundToInt()})"
+                }
+                samples += 1
+            }
+        }
+        assertTrue(samples >= 200, "the camera must see the ramp's slope: $samples samples")
+        assertTrue(
+            worst <= PREDICTION_TOLERANCE,
+            "water must follow the bathymetry ramp (shallows $withShallows); worst $worst at $worstAt",
+        )
+    }
+    val flatMasked = BasemapSelection(style = 0, waterMask = WaterMask(style = 1))
+    val flatRamp = fixture.render(globePlan(fixture, camera, basemap = flatMasked, water = plain))
+    val flatTint = fixture.render(
+        globePlan(fixture, camera, basemap = flatMasked, water = WaterTreatment(TINT.red, TINT.green, TINT.blue, detail = 0f)),
+    )
+    assertSameBytes(flatTint, flatRamp, "a bathymetry ramp on a frame with no DEM")
+}
+
 /** Style 5's depth below sea level at [longitude]: a linear ramp from [WATER_WEST]. */
 private fun rampDepthMetres(longitude: Double): Double = (longitude - WATER_WEST) * RAMP_METRES_PER_DEGREE
 
@@ -772,7 +846,7 @@ private fun neighbourRoughness(frame: WaterFrame, column: Int, row: Int, radius:
 }
 
 private fun WaterTreatment.withWaves(waves: WaterWaves?): WaterTreatment =
-    WaterTreatment(red, green, blue, strength, detail, shallows, waves)
+    WaterTreatment(red, green, blue, strength, detail, shallows, waves, bathymetry)
 
 // ---- the fixture -------------------------------------------------------------------------------------
 

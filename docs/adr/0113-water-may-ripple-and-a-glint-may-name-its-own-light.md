@@ -21,6 +21,10 @@ Two additive, defaulted fields. A plan that uses neither draws exactly as before
 
 ### The surface
 
+> **Superseded in part by ADR 0114:** the surface is now crumpled -- cellular facets with sharp creases -- rather
+> than the Gaussian field below, and the waves no longer add a varying to the vertex stage. Sampling, anchoring,
+> motion and the variance widening below are unchanged.
+
 The surface is one 256 x 256 `RGBA8` slope texture. RenG generates it on the first frame that needs it, with no
 asset and no licence. The texture is a band-limited Gaussian random surface. It is built by inverse FFT from a
 fixed-seed 64-bit LCG with Box-Muller draws, over integer wavenumbers 4 to 64 per tile with height amplitude

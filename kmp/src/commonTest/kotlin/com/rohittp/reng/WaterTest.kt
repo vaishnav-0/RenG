@@ -54,6 +54,16 @@ class WaterTest {
         )
         assertNotEquals(WaterTreatment(0.1f, 0.2f, 0.3f), WaterTreatment(0.1f, 0.2f, 0.3f, detail = 0.25f))
         assertNotEquals(WaterTreatment(0.1f, 0.2f, 0.3f), WaterTreatment(0.1f, 0.2f, 0.3f, shallows = shallows))
+        val stops = listOf(WaterDepthStop(500f, 0.3f, 0.7f, 0.9f), WaterDepthStop(4500f, 0.15f, 0.35f, 0.65f))
+        assertFailsWith<IllegalArgumentException> { WaterBathymetry(stops.take(1)) }
+        assertFailsWith<IllegalArgumentException> { WaterBathymetry(stops + stops + stops) }
+        assertFailsWith<IllegalArgumentException> { WaterBathymetry(stops.reversed()) }
+        assertFailsWith<IllegalArgumentException> { WaterBathymetry(listOf(stops[0], stops[0])) }
+        assertFailsWith<IllegalArgumentException> { WaterDepthStop(-1f, 0.5f, 0.5f, 0.5f) }
+        assertFailsWith<IllegalArgumentException> { WaterDepthStop(10f, 0.5f, 1.5f, 0.5f) }
+        assertNull(WaterTreatment(0.1f, 0.2f, 0.3f).bathymetry)
+        assertEquals(WaterBathymetry(stops), WaterBathymetry(stops.toMutableList()))
+        assertNotEquals(WaterTreatment(0.1f, 0.2f, 0.3f), WaterTreatment(0.1f, 0.2f, 0.3f, bathymetry = WaterBathymetry(stops)))
         assertFailsWith<IllegalArgumentException> { Specular(strength = -1f) }
         assertFailsWith<IllegalArgumentException> { Specular(strength = 1f, shininess = 0f) }
         assertEquals(Specular.DEFAULT_SHININESS, Specular(0.5f).shininess)

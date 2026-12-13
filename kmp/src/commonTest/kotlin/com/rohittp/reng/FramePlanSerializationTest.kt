@@ -140,6 +140,9 @@ class FramePlanSerializationTest {
                     detail = 0.25f,
                     shallows = WaterShallows(red = 0.4f, green = 0.8f, blue = 0.95f, depthMetres = 1500f),
                     waves = WaterWaves(strength = 0.3f, wavelengthMetres = 25_000f, speedMetresPerSecond = 4f, timeSeconds = 12.5),
+                    bathymetry = WaterBathymetry(
+                        listOf(WaterDepthStop(500f, 0.3f, 0.7f, 0.9f), WaterDepthStop(4500f, 0.15f, 0.35f, 0.65f)),
+                    ),
                 ),
                 lines = listOf(
                     Line3D(

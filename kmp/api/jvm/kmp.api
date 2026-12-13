@@ -1396,6 +1396,36 @@ public final class com/rohittp/reng/Vector3$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class com/rohittp/reng/WaterBathymetry {
+	public static final field Companion Lcom/rohittp/reng/WaterBathymetry$Companion;
+	public static final field MAXIMUM_STOPS I
+	public fun <init> (Ljava/util/List;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getStops ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/rohittp/reng/WaterBathymetry$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/rohittp/reng/WaterDepthStop {
+	public static final field Companion Lcom/rohittp/reng/WaterDepthStop$Companion;
+	public fun <init> (FFFF)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBlue ()F
+	public final fun getDepthMetres ()F
+	public final fun getGreen ()F
+	public final fun getRed ()F
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/rohittp/reng/WaterDepthStop$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
 public final class com/rohittp/reng/WaterMask {
 	public static final field Companion Lcom/rohittp/reng/WaterMask$Companion;
 	public static final field DEFAULT_RESOLUTION I
@@ -1432,9 +1462,10 @@ public final class com/rohittp/reng/WaterShallows$Companion {
 public final class com/rohittp/reng/WaterTreatment {
 	public static final field Companion Lcom/rohittp/reng/WaterTreatment$Companion;
 	public static final field DEFAULT_DETAIL F
-	public fun <init> (FFFFFLcom/rohittp/reng/WaterShallows;Lcom/rohittp/reng/WaterWaves;)V
-	public synthetic fun <init> (FFFFFLcom/rohittp/reng/WaterShallows;Lcom/rohittp/reng/WaterWaves;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (FFFFFLcom/rohittp/reng/WaterShallows;Lcom/rohittp/reng/WaterWaves;Lcom/rohittp/reng/WaterBathymetry;)V
+	public synthetic fun <init> (FFFFFLcom/rohittp/reng/WaterShallows;Lcom/rohittp/reng/WaterWaves;Lcom/rohittp/reng/WaterBathymetry;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBathymetry ()Lcom/rohittp/reng/WaterBathymetry;
 	public final fun getBlue ()F
 	public final fun getDetail ()F
 	public final fun getGreen ()F

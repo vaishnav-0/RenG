@@ -1717,6 +1717,45 @@ final class com.rohittp.reng/Vector3 { // com.rohittp.reng/Vector3|null[0]
     }
 }
 
+final class com.rohittp.reng/WaterBathymetry { // com.rohittp.reng/WaterBathymetry|null[0]
+    constructor <init>(kotlin.collections/List<com.rohittp.reng/WaterDepthStop>) // com.rohittp.reng/WaterBathymetry.<init>|<init>(kotlin.collections.List<com.rohittp.reng.WaterDepthStop>){}[0]
+
+    final val stops // com.rohittp.reng/WaterBathymetry.stops|{}stops[0]
+        final fun <get-stops>(): kotlin.collections/List<com.rohittp.reng/WaterDepthStop> // com.rohittp.reng/WaterBathymetry.stops.<get-stops>|<get-stops>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/WaterBathymetry.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.rohittp.reng/WaterBathymetry.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.rohittp.reng/WaterBathymetry.toString|toString(){}[0]
+
+    final object Companion { // com.rohittp.reng/WaterBathymetry.Companion|null[0]
+        final const val MAXIMUM_STOPS // com.rohittp.reng/WaterBathymetry.Companion.MAXIMUM_STOPS|{}MAXIMUM_STOPS[0]
+            final fun <get-MAXIMUM_STOPS>(): kotlin/Int // com.rohittp.reng/WaterBathymetry.Companion.MAXIMUM_STOPS.<get-MAXIMUM_STOPS>|<get-MAXIMUM_STOPS>(){}[0]
+
+        final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/WaterBathymetry> // com.rohittp.reng/WaterBathymetry.Companion.serializer|serializer(){}[0]
+    }
+}
+
+final class com.rohittp.reng/WaterDepthStop { // com.rohittp.reng/WaterDepthStop|null[0]
+    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // com.rohittp.reng/WaterDepthStop.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+
+    final val blue // com.rohittp.reng/WaterDepthStop.blue|{}blue[0]
+        final fun <get-blue>(): kotlin/Float // com.rohittp.reng/WaterDepthStop.blue.<get-blue>|<get-blue>(){}[0]
+    final val depthMetres // com.rohittp.reng/WaterDepthStop.depthMetres|{}depthMetres[0]
+        final fun <get-depthMetres>(): kotlin/Float // com.rohittp.reng/WaterDepthStop.depthMetres.<get-depthMetres>|<get-depthMetres>(){}[0]
+    final val green // com.rohittp.reng/WaterDepthStop.green|{}green[0]
+        final fun <get-green>(): kotlin/Float // com.rohittp.reng/WaterDepthStop.green.<get-green>|<get-green>(){}[0]
+    final val red // com.rohittp.reng/WaterDepthStop.red|{}red[0]
+        final fun <get-red>(): kotlin/Float // com.rohittp.reng/WaterDepthStop.red.<get-red>|<get-red>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.rohittp.reng/WaterDepthStop.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.rohittp.reng/WaterDepthStop.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.rohittp.reng/WaterDepthStop.toString|toString(){}[0]
+
+    final object Companion { // com.rohittp.reng/WaterDepthStop.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/WaterDepthStop> // com.rohittp.reng/WaterDepthStop.Companion.serializer|serializer(){}[0]
+    }
+}
+
 final class com.rohittp.reng/WaterMask { // com.rohittp.reng/WaterMask|null[0]
     constructor <init>(kotlin/Int, kotlin/Int = ...) // com.rohittp.reng/WaterMask.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
 
@@ -1762,8 +1801,10 @@ final class com.rohittp.reng/WaterShallows { // com.rohittp.reng/WaterShallows|n
 }
 
 final class com.rohittp.reng/WaterTreatment { // com.rohittp.reng/WaterTreatment|null[0]
-    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ..., kotlin/Float = ..., com.rohittp.reng/WaterShallows? = ..., com.rohittp.reng/WaterWaves? = ...) // com.rohittp.reng/WaterTreatment.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;com.rohittp.reng.WaterShallows?;com.rohittp.reng.WaterWaves?){}[0]
+    constructor <init>(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ..., kotlin/Float = ..., com.rohittp.reng/WaterShallows? = ..., com.rohittp.reng/WaterWaves? = ..., com.rohittp.reng/WaterBathymetry? = ...) // com.rohittp.reng/WaterTreatment.<init>|<init>(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;com.rohittp.reng.WaterShallows?;com.rohittp.reng.WaterWaves?;com.rohittp.reng.WaterBathymetry?){}[0]
 
+    final val bathymetry // com.rohittp.reng/WaterTreatment.bathymetry|{}bathymetry[0]
+        final fun <get-bathymetry>(): com.rohittp.reng/WaterBathymetry? // com.rohittp.reng/WaterTreatment.bathymetry.<get-bathymetry>|<get-bathymetry>(){}[0]
     final val blue // com.rohittp.reng/WaterTreatment.blue|{}blue[0]
         final fun <get-blue>(): kotlin/Float // com.rohittp.reng/WaterTreatment.blue.<get-blue>|<get-blue>(){}[0]
     final val detail // com.rohittp.reng/WaterTreatment.detail|{}detail[0]

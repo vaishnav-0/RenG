@@ -123,13 +123,17 @@ class GroundWavesTest {
             lightNormal = "vec3(0.0, 0.0, 1.0)",
         )
         val litWater = pair(GroundTreatment.LIT_WATER)
-        assertTrue("out vec2 $GROUND_WAVE_UV_VARYING_NAME;" in litWater.vertexSource)
-        assertTrue("$GROUND_WAVE_UV_VARYING_NAME = rengGroundTileUv;" in litWater.vertexSource)
+        // ADR 0114: the waves add nothing to the vertex stage; the fragment recovers the tile coordinate from the mask's.
+        assertEquals(
+            wateredGroundVertexSource(litGroundVertexSource(vertex, "vec3(0.0, 0.0, 1.0)", "vec3(0.0, 0.0, 1.0)", "")),
+            litWater.vertexSource,
+        )
+        assertFalse("rengGroundWaveUv" in litWater.vertexSource)
+        assertTrue("(rengGroundWaterUv - $GROUND_WATER_WINDOW_UNIFORM_NAME.yz)" in litWater.fragmentSource)
         assertTrue("uniform sampler2D $GROUND_WAVE_TEXTURE_UNIFORM_NAME;" in litWater.fragmentSource)
         assertTrue("if ($GROUND_WAVE_SPAN_UNIFORM_NAME > 0.0)" in litWater.fragmentSource, "waves sit behind a uniform branch")
         for (treatment in listOf(GroundTreatment.PLAIN, GroundTreatment.LIT, GroundTreatment.WATER)) {
             val pair = pair(treatment)
-            assertFalse(GROUND_WAVE_UV_VARYING_NAME in pair.vertexSource, "$treatment carries no wave coordinate")
             assertFalse(GROUND_WAVE_TEXTURE_UNIFORM_NAME in pair.fragmentSource, "$treatment samples no waves")
         }
     }

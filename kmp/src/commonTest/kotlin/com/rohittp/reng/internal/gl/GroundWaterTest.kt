@@ -146,6 +146,33 @@ class GroundWaterTest {
         assertContentEquals(floatArrayOf(0.5f, 0.6f, 0.7f, 800f), shaped.shallows)
     }
 
+    /** ADR 0114: a short ramp pads with its last stop, one metre deeper each time, so the padding changes nothing. */
+    @Test
+    fun theBathymetryRampIsPaddedToFourStops() {
+        assertEquals(0, GroundWaterFrame.of(WaterTreatment(0.1f, 0.2f, 0.3f)).bathymetryCount)
+        val ramp = com.rohittp.reng.WaterBathymetry(
+            listOf(
+                com.rohittp.reng.WaterDepthStop(500f, 0.3f, 0.7f, 0.9f),
+                com.rohittp.reng.WaterDepthStop(4500f, 0.15f, 0.35f, 0.65f),
+            ),
+        )
+        val frame = GroundWaterFrame.of(WaterTreatment(0.1f, 0.2f, 0.3f, bathymetry = ramp))
+        assertEquals(2, frame.bathymetryCount)
+        assertContentEquals(
+            floatArrayOf(
+                0.3f, 0.7f, 0.9f, 500f,
+                0.15f, 0.35f, 0.65f, 4500f,
+                0.15f, 0.35f, 0.65f, 4501f,
+                0.15f, 0.35f, 0.65f, 4502f,
+            ),
+            frame.bathymetry,
+        )
+        val fragment = groundWaterGlsl(depth = true)
+        assertTrue("uniform vec4 $GROUND_WATER_BATHYMETRY_UNIFORM_NAME[4];" in fragment)
+        assertTrue("if ($GROUND_WATER_BATHYMETRY_COUNT_UNIFORM_NAME > 0.0)" in fragment, "the ramp sits behind a uniform")
+        assertFalse(GROUND_WATER_BATHYMETRY_UNIFORM_NAME in groundWaterGlsl(depth = false), "a flat tile has no depth")
+    }
+
     @Test
     fun theMaskUsesAUnitNoOtherGroundTextureDoes() {
         // Mercator: 0 colour, 1 blend or DEM, 2 terrain blend, 3-6 world strips; the globe uses 0-2.

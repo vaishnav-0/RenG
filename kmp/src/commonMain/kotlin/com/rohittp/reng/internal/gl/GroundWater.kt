@@ -36,6 +36,15 @@ internal const val GROUND_WATER_TINT_UNIFORM_NAME: String = "rengGroundWaterTint
 /** ADR 0107's `(red, green, blue, depthMetres)` of the shallow colour; a depth of `0` is no shallows. */
 internal const val GROUND_WATER_SHALLOWS_UNIFORM_NAME: String = "rengGroundWaterShallows"
 
+/**
+ * ADR 0114's bathymetry ramp: four `(red, green, blue, depthMetres)` stops in increasing depth, a short ramp padded
+ * with copies of its last stop. Read only where [GROUND_WATER_BATHYMETRY_COUNT_UNIFORM_NAME] is above `0`.
+ */
+internal const val GROUND_WATER_BATHYMETRY_UNIFORM_NAME: String = "rengGroundWaterBathymetry"
+
+/** ADR 0114: how many of the ramp's stops are real; `0` is no ramp, and the shader skips it on that uniform. */
+internal const val GROUND_WATER_BATHYMETRY_COUNT_UNIFORM_NAME: String = "rengGroundWaterBathymetryCount"
+
 /** ADR 0107's detail: how much of the imagery's `2Y` modulates the tint, `1` being ADR 0098's formula. */
 internal const val GROUND_WATER_DETAIL_UNIFORM_NAME: String = "rengGroundWaterDetail"
 
@@ -130,7 +139,7 @@ private const val GROUND_TILE_UV_LOCAL: String = "vec2 rengGroundTileUv"
  * `rengGroundElevationMetres` -- the stage also writes ADR 0112's DEM coordinate
  * ([GROUND_WATER_DEPTH_VERTEX_GLSL]), from which the fragment stage reads the shallows' depth.
  */
-internal fun wateredGroundVertexSource(source: String, demGrid: String? = null, waves: Boolean = false): String {
+internal fun wateredGroundVertexSource(source: String, demGrid: String? = null): String {
     require(source.indexOf(MAIN_OPENING) >= 0 && source.indexOf(MAIN_OPENING) == source.lastIndexOf(MAIN_OPENING)) {
         "a watered ground vertex stage wraps exactly one main"
     }
@@ -144,12 +153,10 @@ internal fun wateredGroundVertexSource(source: String, demGrid: String? = null, 
     val declarations =
         "uniform vec3 $GROUND_WATER_WINDOW_UNIFORM_NAME;\n" +
             "out vec2 rengGroundWaterUv;\n" +
-            (if (demGrid != null) GROUND_WATER_DEPTH_VERTEX_GLSL else "") +
-            (if (waves) "out vec2 $GROUND_WAVE_UV_VARYING_NAME;\n" else "")
+            (if (demGrid != null) GROUND_WATER_DEPTH_VERTEX_GLSL else "")
     val tail =
         "    rengGroundWaterUv = rengGroundTileUv * $GROUND_WATER_WINDOW_UNIFORM_NAME.x + " +
             "$GROUND_WATER_WINDOW_UNIFORM_NAME.yz;\n" +
-            (if (waves) "    $GROUND_WAVE_UV_VARYING_NAME = rengGroundTileUv;\n" else "") +
             (if (demGrid != null) "    $GROUND_WATER_DEPTH_VARYING_NAME = rengGroundWaterDemSourceOf($demGrid);\n" else "")
     return source.replace(MAIN_OPENING, declarations + MAIN_OPENING).dropLast(2) + tail + "}\n"
 }
@@ -179,6 +186,8 @@ internal fun groundWaterGlsl(depth: Boolean): String =
         (
             if (depth) {
                 "uniform vec4 $GROUND_WATER_SHALLOWS_UNIFORM_NAME;\n" +
+                    "uniform vec4 $GROUND_WATER_BATHYMETRY_UNIFORM_NAME[4];\n" +
+                    "uniform float $GROUND_WATER_BATHYMETRY_COUNT_UNIFORM_NAME;\n" +
                     GROUND_WATER_DEPTH_FRAGMENT_GLSL
             } else {
                 ""
@@ -194,7 +203,22 @@ internal fun groundWaterGlsl(depth: Boolean): String =
         "    vec3 tint = $GROUND_WATER_TINT_UNIFORM_NAME.rgb;\n" +
         (
             if (depth) {
-                "    if ($GROUND_WATER_SHALLOWS_UNIFORM_NAME.w > 0.0) {\n" +
+                // ADR 0114: the ramp replaces the tint, then the shallows blend toward it. Without a ramp the
+                // shallows run ADR 0107's branch as it was, so a plan without one draws as before.
+                "    if ($GROUND_WATER_BATHYMETRY_COUNT_UNIFORM_NAME > 0.0) {\n" +
+                    "        float depth = rengGroundWaterDepthMetres();\n" +
+                    "        tint = $GROUND_WATER_BATHYMETRY_UNIFORM_NAME[0].rgb;\n" +
+                    "        for (int i = 1; i < 4; i++) {\n" +
+                    "            vec4 above = $GROUND_WATER_BATHYMETRY_UNIFORM_NAME[i - 1];\n" +
+                    "            vec4 below = $GROUND_WATER_BATHYMETRY_UNIFORM_NAME[i];\n" +
+                    "            tint = mix(tint, below.rgb, " +
+                    "clamp((depth - above.w) / max(below.w - above.w, 1e-3), 0.0, 1.0));\n" +
+                    "        }\n" +
+                    "        if ($GROUND_WATER_SHALLOWS_UNIFORM_NAME.w > 0.0) {\n" +
+                    "            tint = mix($GROUND_WATER_SHALLOWS_UNIFORM_NAME.rgb, tint, " +
+                    "smoothstep(0.0, $GROUND_WATER_SHALLOWS_UNIFORM_NAME.w, depth));\n" +
+                    "        }\n" +
+                    "    } else if ($GROUND_WATER_SHALLOWS_UNIFORM_NAME.w > 0.0) {\n" +
                     "        tint = mix($GROUND_WATER_SHALLOWS_UNIFORM_NAME.rgb, tint, " +
                     "smoothstep(0.0, $GROUND_WATER_SHALLOWS_UNIFORM_NAME.w, rengGroundWaterDepthMetres()));\n" +
                     "    }\n"
@@ -255,9 +279,10 @@ internal fun treatedGroundShaderPair(
         plain.vertexSource
     }
     return ShaderPair(
-        // ADR 0113: a lit watered twin carries the plain tile coordinate its waves are sampled at.
+        // ADR 0114: the waves recover the tile coordinate from the mask's in the fragment stage, so the vertex
+        // stage is ADR 0112's, unchanged by ADR 0113.
         vertexSource = if (treatment.water) {
-            wateredGroundVertexSource(litVertex, demGrid, waves = treatment.lit)
+            wateredGroundVertexSource(litVertex, demGrid)
         } else {
             litVertex
         },
@@ -282,6 +307,9 @@ internal class GroundWaterUniformLocations(
     val detail: Int = -1,
     /** ADR 0107's shallows; `-1` in a program whose ground is not displaced. */
     val shallows: Int = -1,
+    /** ADR 0114's four ramp stops (one location each) and their count; `-1` where the ground is not displaced. */
+    val bathymetry: IntArray = IntArray(4) { -1 },
+    val bathymetryCount: Int = -1,
     /** ADR 0113's wave texture, tile origin, span and strength; `-1` in an unlit watered program. */
     val waveTexture: Int = -1,
     val waveTile: Int = -1,
@@ -297,6 +325,8 @@ internal fun resolveGroundWaterUniforms(binding: GlBinding, program: Int): Groun
         tint = binding.getUniformLocation(program, GROUND_WATER_TINT_UNIFORM_NAME),
         detail = binding.getUniformLocation(program, GROUND_WATER_DETAIL_UNIFORM_NAME),
         shallows = binding.getUniformLocation(program, GROUND_WATER_SHALLOWS_UNIFORM_NAME),
+        bathymetry = IntArray(4) { binding.getUniformLocation(program, "$GROUND_WATER_BATHYMETRY_UNIFORM_NAME[$it]") },
+        bathymetryCount = binding.getUniformLocation(program, GROUND_WATER_BATHYMETRY_COUNT_UNIFORM_NAME),
         waveTexture = binding.getUniformLocation(program, GROUND_WAVE_TEXTURE_UNIFORM_NAME),
         waveTile = binding.getUniformLocation(program, GROUND_WAVE_TILE_UNIFORM_NAME),
         waveSpan = binding.getUniformLocation(program, GROUND_WAVE_SPAN_UNIFORM_NAME),
@@ -315,10 +345,15 @@ internal class GroundWaterFrame(
     val shallows: FloatArray = FloatArray(4),
     /** ADR 0113's waves, or `null` when the treatment has none (or none that draw). */
     val waves: GroundWaveFrame? = null,
+    /** ADR 0114's four `(red, green, blue, depthMetres)` stops, padded with the last; all zero without a ramp. */
+    val bathymetry: FloatArray = FloatArray(16),
+    /** ADR 0114's real stop count; `0` without a ramp. */
+    val bathymetryCount: Int = 0,
 ) {
     init {
         require(tint.size == 4) { "a water tint carries red, green, blue and strength" }
         require(shallows.size == 4) { "shallow water carries red, green, blue and a depth" }
+        require(bathymetry.size == 16) { "a bathymetry ramp carries four padded stops" }
     }
 
     internal companion object {
@@ -335,9 +370,28 @@ internal class GroundWaterFrame(
                 waves = waveTexture?.let { provide ->
                     treatment.waves?.takeIf { it.strength > 0f }?.let { GroundWaveFrame.of(it, provide()) }
                 },
+                bathymetry = treatment.bathymetry?.let(::bathymetryStops) ?: FloatArray(16),
+                bathymetryCount = treatment.bathymetry?.stops?.size ?: 0,
             )
         }
     }
+}
+
+/**
+ * ADR 0114's ramp as four `(red, green, blue, depthMetres)` stops. A shorter ramp repeats its last stop one metre
+ * deeper each time, so the padded segments blend a colour into itself and change nothing.
+ */
+internal fun bathymetryStops(ramp: com.rohittp.reng.WaterBathymetry): FloatArray {
+    val values = FloatArray(16)
+    for (i in 0 until 4) {
+        val stop = ramp.stops[minOf(i, ramp.stops.size - 1)]
+        val padding = maxOf(0, i - (ramp.stops.size - 1))
+        values[i * 4] = stop.red
+        values[i * 4 + 1] = stop.green
+        values[i * 4 + 2] = stop.blue
+        values[i * 4 + 3] = stop.depthMetres + padding
+    }
+    return values
 }
 
 /** Sets the frame's tint and the mask's sampler unit on the program just made current. */
@@ -356,6 +410,17 @@ internal fun bindGroundWaterFrame(binding: GlBinding, locations: GroundWaterUnif
             frame.shallows[2],
             frame.shallows[3],
         )
+    }
+    // Always set, like the detail: the count gates the ramp, and a stale count from another frame must not leak.
+    if (locations.bathymetryCount >= 0) binding.uniform1f(locations.bathymetryCount, frame.bathymetryCount.toFloat())
+    if (frame.bathymetryCount > 0) {
+        for (i in 0 until 4) {
+            val location = locations.bathymetry[i]
+            if (location >= 0) {
+                val v = frame.bathymetry
+                binding.uniform4f(location, v[i * 4], v[i * 4 + 1], v[i * 4 + 2], v[i * 4 + 3])
+            }
+        }
     }
     if (locations.waveTexture >= 0) binding.uniform1i(locations.waveTexture, GROUND_WAVE_TEXTURE_UNIT)
     if (locations.waveStrength >= 0) binding.uniform1f(locations.waveStrength, frame.waves?.strength ?: 0f)

@@ -407,6 +407,7 @@ private class WaterTreatmentSurrogate(
     @SerialName("detail") val detail: Float = WaterTreatment.DEFAULT_DETAIL,
     @SerialName("shallows") val shallows: WaterShallows? = null,
     @SerialName("waves") val waves: WaterWaves? = null,
+    @SerialName("bathymetry") val bathymetry: WaterBathymetry? = null,
 )
 
 internal object WaterTreatmentSerializer : KSerializer<WaterTreatment> {
@@ -417,12 +418,13 @@ internal object WaterTreatmentSerializer : KSerializer<WaterTreatment> {
             delegate,
             WaterTreatmentSurrogate(
                 value.red, value.green, value.blue, value.strength, value.detail, value.shallows, value.waves,
+                value.bathymetry,
             ),
         )
     }
     override fun deserialize(decoder: Decoder): WaterTreatment {
         val it = decoder.decodeSerializableValue(delegate)
-        return WaterTreatment(it.red, it.green, it.blue, it.strength, it.detail, it.shallows, it.waves)
+        return WaterTreatment(it.red, it.green, it.blue, it.strength, it.detail, it.shallows, it.waves, it.bathymetry)
     }
 }
 
@@ -471,6 +473,46 @@ internal object WaterShallowsSerializer : KSerializer<WaterShallows> {
     override fun deserialize(decoder: Decoder): WaterShallows {
         val it = decoder.decodeSerializableValue(delegate)
         return WaterShallows(it.red, it.green, it.blue, it.depthMetres)
+    }
+}
+
+@Serializable
+@SerialName("WaterBathymetry")
+private class WaterBathymetrySurrogate(
+    @SerialName("stops") val stops: List<WaterDepthStop>,
+)
+
+internal object WaterBathymetrySerializer : KSerializer<WaterBathymetry> {
+    private val delegate = WaterBathymetrySurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: WaterBathymetry) {
+        encoder.encodeSerializableValue(delegate, WaterBathymetrySurrogate(value.stops))
+    }
+    override fun deserialize(decoder: Decoder): WaterBathymetry =
+        WaterBathymetry(decoder.decodeSerializableValue(delegate).stops)
+}
+
+@Serializable
+@SerialName("WaterDepthStop")
+private class WaterDepthStopSurrogate(
+    @SerialName("depthMetres") val depthMetres: Float,
+    @SerialName("red") val red: Float,
+    @SerialName("green") val green: Float,
+    @SerialName("blue") val blue: Float,
+)
+
+internal object WaterDepthStopSerializer : KSerializer<WaterDepthStop> {
+    private val delegate = WaterDepthStopSurrogate.serializer()
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: WaterDepthStop) {
+        encoder.encodeSerializableValue(
+            delegate,
+            WaterDepthStopSurrogate(value.depthMetres, value.red, value.green, value.blue),
+        )
+    }
+    override fun deserialize(decoder: Decoder): WaterDepthStop {
+        val it = decoder.decodeSerializableValue(delegate)
+        return WaterDepthStop(it.depthMetres, it.red, it.green, it.blue)
     }
 }
 
