@@ -24,12 +24,14 @@ import com.rohittp.reng.internal.terrain.DemEncoding
 import com.rohittp.reng.internal.terrain.DemTileCoordinate
 import com.rohittp.reng.internal.terrain.DemTileWindow
 import com.rohittp.reng.internal.terrain.demTileWindowFor
+import com.rohittp.reng.internal.terrain.demTexelsOf
 import com.rohittp.rentile.PreparedStyle
 import com.rohittp.rentile.DemTexels
+import com.rohittp.rentile.DemTileContent
 import com.rohittp.rentile.TerrainDemEncoding
 import com.rohittp.rentile.TerrainSourceDescriptor
 import com.rohittp.rentile.TileId
-import com.rohittp.rentile.ValidatedDemTile
+import kotlin.io.encoding.Base64
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.test.Test
@@ -39,6 +41,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -50,11 +53,11 @@ import kotlinx.coroutines.test.runTest
  * request and its perimeter ring, and ADR 0041's degradation.
  *
  * **Everything here is Skia-free, which is why it lives in `commonTest`.** A DEM tile that genuinely
- * arrives has been through Rentile's `Image.makeFromEncoded`, and this project's `androidHostTest` runtime
- * resolves skiko's API without its native library -- so the cases that need a *successful* acquisition are
- * driven through [TerrainAcquisition.matchDemTiles] with hand-constructed [ValidatedDemTile]s rather than
- * through a rasteriser. That is not a compromise: matching a short result list back onto its request is
- * arithmetic, and a decoder in the way would only hide it.
+ * arrives has been through Rentile's decoder, and this project's `androidHostTest` runtime resolves
+ * skiko's API without its native library -- so the cases that need a *successful* acquisition are
+ * driven through [TerrainAcquisition.matchDemTiles] with hand-constructed [DemTileContent]s rather than
+ * through a rasteriser. The frame-to-frame cases that need the real decoder are `TerrainContentReuseTest`,
+ * in `cglTest`.
  */
 class TerrainAcquisitionTest {
 
@@ -379,30 +382,22 @@ class TerrainAcquisitionTest {
      * would still produce a `DemTileCoordinate`, and only the window says whether it produced the right
      * one.
      *
-     * **The encoded bytes here are a JFIF header, and the tile is accepted anyway.** That is the whole
-     * of Task 13's finding: RenG used to re-decode `ValidatedDemTile.bytes` with its own PNG decoder,
+     * **Only decoded texels cross this API.** That preserves Task 13's finding: RenG used to re-decode
+     * `ValidatedDemTile.bytes` with its own PNG decoder,
      * and five of the corpus's six terrain styles serve **WebP**, so every one of those tiles fetched
      * 200, passed the engine's validation and was thrown away without a word. Rentile decodes the
-     * container now, so what crosses this seam is pixels; a fixture whose bytes are a PNG could not
-     * tell that repair from the old behaviour.
+     * container now, so what crosses this seam is pixels, with no encoded container to decode again.
      */
     @Test
     fun translatesTheEnginesTileIdsAndEncodingIntoRenGsOwnVocabulary() {
         val host = basemapEngineHost()
         try {
             val requested = CanonicalBasemapTile(lod = 4, tileY = 10, canonicalX = 13)
-            // A JFIF header -- a plausible thing for a tile server to answer with, and something RenG's
-            // own decoder refuses outright. Nothing downstream of here reads it.
-            val notAPng = byteArrayOf(
-                0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(),
-                0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01,
-            )
-            val result = ValidatedDemTile(
+            val result = DemTileContent(
                 requestedTile = TileId(z = 4, x = 13, y = 10),
                 sourceTile = TileId(z = 2, x = 3, y = 2),
                 sourceId = TERRAIN_SOURCE_ID_DIGEST,
                 encoding = TerrainDemEncoding.MAPBOX,
-                bytes = notAPng,
                 contentDigest = TERRAIN_SOURCE_ID_DIGEST,
                 texels = DemTexels(width = 1, height = 1, rgba = byteArrayOf(7, 8, 9, -1)),
             )
@@ -435,8 +430,8 @@ class TerrainAcquisitionTest {
      * **Rows cross top-down, and nothing further along can tell if they did not.**
      *
      * Rentile documents `DemTexels` as rows ordered top-down from the tile's top edge, which under XYZ
-     * is its **north** edge, and RenG's own canonical decoded form says the same -- so the adoption is a
-     * copy. A flip here mirrors every tile about its own centre line: it compiles, renders, and produces
+     * is its **north** edge, and RenG's own canonical decoded form says the same. A flip here mirrors
+     * every tile about its own centre line: it compiles, renders, and produces
      * terrain, which is `GroundPipeline`'s own "invisible on a solid-coloured tile and catastrophic on a
      * real map". The padded-texture and readback fixtures cannot catch it -- one builds its own texels
      * and the others are uniform per tile -- so the assertion belongs here, where the engine's array
@@ -456,12 +451,11 @@ class TerrainAcquisitionTest {
                 1, 0, 0, -1, 2, 0, 0, -1,
                 3, 0, 0, -1, 4, 0, 0, -1,
             )
-            val result = ValidatedDemTile(
+            val result = DemTileContent(
                 requestedTile = id,
                 sourceTile = id,
                 sourceId = TERRAIN_SOURCE_ID_DIGEST,
                 encoding = TerrainDemEncoding.MAPBOX,
-                bytes = ByteArray(0),
                 contentDigest = TERRAIN_SOURCE_ID_DIGEST,
                 texels = DemTexels(width = 2, height = 2, rgba = rgba),
             )
@@ -471,6 +465,7 @@ class TerrainAcquisitionTest {
             )
 
             assertContentEquals(rgba, dem.texels.image.rgbaSnapshot(), "the engine's rows, in the engine's order")
+            assertTrue(dem.texels.image.readRgbaBytes { it === rgba }, "adoption transfers the exact array")
         } finally {
             host.close()
         }
@@ -507,6 +502,113 @@ class TerrainAcquisitionTest {
         } finally {
             host.close()
         }
+    }
+
+    // ---- decoded content held across frames ------------------------------------------------------
+
+    @Test
+    fun evictsTheLeastRecentlyUsedDigestAndRecallingOneMakesItMostRecent() = runTest {
+        val cache = DecodedDemTexels(capacityBytes = 2L * 4)
+        val a = cachedTexels("a")
+        val b = cachedTexels("b")
+        val c = cachedTexels("c")
+        cache.recordUse(listOf(a, b))
+        val held = cache.snapshot()
+        cache.recordUse(listOf(assertNotNull(held["a"])))
+        cache.recordUse(listOf(c))
+        assertEquals(listOf("a", "c"), cache.snapshot().keys.toList(), "recall spared a and evicted b")
+        assertSame(b, held["b"], "another frame's strong snapshot survives eviction")
+        cache.recordUse(listOf(b))
+        assertEquals(listOf("c", "b"), cache.snapshot().keys.toList(), "a is now the eldest")
+    }
+
+    @Test
+    fun cacheCapacityCountsPixelsRatherThanEntriesAndCanBeZero() = runTest {
+        val small = cachedTexels("small") // 4 bytes.
+        val large = cachedTexels("large", tileSizePx = 2) // 16 bytes.
+        val cache = DecodedDemTexels(capacityBytes = 16)
+        cache.recordUse(listOf(small, large))
+        assertEquals(setOf("large"), cache.snapshot().keys)
+        cache.recordUse(listOf(small))
+        assertEquals(setOf("small"), cache.snapshot().keys)
+
+        val disabled = DecodedDemTexels(capacityBytes = 0)
+        disabled.recordUse(listOf(small))
+        assertTrue(disabled.snapshot().isEmpty())
+    }
+
+    @Test
+    fun heldContentIsCheckedAgainstEachSourcesTileSizeAndMissingHeldContentIsAbsent() {
+        val host = basemapEngineHost()
+        try {
+            val fresh = demTile(TERRAIN_TILE, payload = 1)
+            val omitted = DemTileContent(
+                requestedTile = fresh.requestedTile,
+                sourceTile = fresh.sourceTile,
+                sourceId = fresh.sourceId,
+                encoding = fresh.encoding,
+                contentDigest = fresh.contentDigest,
+                texels = null,
+            )
+            val acquisition = TerrainAcquisition(host)
+            val texels = assertNotNull(
+                acquisition.matchDemTiles(listOf(TERRAIN_TILE), listOf(fresh), tileSizePx = 1)[TERRAIN_TILE],
+            ).texels
+            val held = mapOf(fresh.contentDigest to texels)
+            val suppliedAgain = assertNotNull(
+                acquisition.matchDemTiles(
+                    listOf(TERRAIN_TILE), listOf(demTile(TERRAIN_TILE, payload = 1)), 1, held,
+                )[TERRAIN_TILE],
+            )
+            assertNotSame(texels, suppliedAgain.texels, "non-null texels take precedence over held content")
+            val recalled = acquisition.matchDemTiles(listOf(TERRAIN_TILE), listOf(omitted), 1, held)
+            assertSame(texels, assertNotNull(recalled[TERRAIN_TILE]).texels)
+            assertTrue(acquisition.matchDemTiles(listOf(TERRAIN_TILE), listOf(omitted), 2, held).isEmpty())
+            assertTrue(acquisition.matchDemTiles(listOf(TERRAIN_TILE), listOf(omitted), 0, held).isEmpty())
+            assertTrue(acquisition.matchDemTiles(listOf(TERRAIN_TILE), listOf(omitted), 1).isEmpty())
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
+    fun equalContentAcrossTilesStylesAndEncodingsSharesOnlyTheTexels() {
+        val host = basemapEngineHost()
+        try {
+            val other = CanonicalBasemapTile(lod = 3, tileY = 2, canonicalX = 4)
+            val id = TileId(z = 3, x = 4, y = 2)
+            val held = cachedTexels("shared")
+            val result = DemTileContent(
+                requestedTile = id,
+                sourceTile = id,
+                sourceId = "another-source",
+                encoding = TerrainDemEncoding.MAPBOX,
+                contentDigest = "shared",
+                texels = null,
+            )
+            val matched = assertNotNull(
+                TerrainAcquisition(host).matchDemTiles(
+                    requested = listOf(other),
+                    results = listOf(result),
+                    tileSizePx = 1,
+                    heldTexels = mapOf("shared" to held),
+                )[other],
+            )
+            assertSame(held, matched.texels)
+            assertEquals(DemEncoding.MAPBOX, matched.encoding)
+            assertEquals(DemTileCoordinate(z = 3, x = 4, y = 2), matched.requestedTile)
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
+    fun theCopyingPathKeepsTheCallersArrayIndependent() {
+        val rgba = byteArrayOf(1, 2, 3, -1)
+        val texels = assertNotNull(demTexelsOf(1, 1, rgba, tileSizePx = 1, contentDigest = "copy"))
+        assertTrue(texels.image.readRgbaBytes { it !== rgba })
+        rgba[0] = 99
+        assertEquals(1, texels.image.rgbaByteAt(0).toInt())
     }
 
     // ---- ADR 0041: terrain degrades, it never fails a frame ---------------------------------------
@@ -608,12 +710,12 @@ class TerrainAcquisitionTest {
             host.close()
         }
     }
-
-    private suspend fun BasemapEngineHost.terrainStyle(json: String): PreparedStyle =
-        preparedStyle(TERRAIN_STYLE_KEY, terrainStyleRecord(json), TERRAIN_STYLE_BASE_URI)
 }
 
 // ---- fixtures --------------------------------------------------------------------------------------
+
+internal suspend fun BasemapEngineHost.terrainStyle(json: String): PreparedStyle =
+    preparedStyle(TERRAIN_STYLE_KEY, terrainStyleRecord(json), TERRAIN_STYLE_BASE_URI)
 
 private const val TERRAIN_STYLE_BASE_URI: String = "https://styles.example/terrain.json"
 private const val TERRAIN_DEM_TEMPLATE: String = "https://tiles.example/t/d/{z}/{x}/{y}.png"
@@ -628,7 +730,7 @@ private const val TERRAIN_SOURCE_ID_DIGEST: String =
  * `maxzoom` to 30 and `encoding` to mapbox. It declares no `lights`, which is one half of the
  * independence claim between terrain and ground radiance.
  */
-private val TERRAIN_STYLE_JSON: String =
+internal val TERRAIN_STYLE_JSON: String =
     """{"version":8,"name":"reng-terrain-acquisition",""" +
         """"sources":{"$TERRAIN_SOURCE_ID":{"type":"raster-dem","tiles":["$TERRAIN_DEM_TEMPLATE"],""" +
         """"tileSize":256,"encoding":"terrarium","minzoom":2,"maxzoom":14}},""" +
@@ -705,25 +807,24 @@ private fun terrainStyleRecord(json: String): StoredRawResource {
 private fun payloadOf(dem: AcquiredDemTile?): Int? =
     dem?.texels?.image?.rgbaSnapshot()?.get(0)?.toInt()?.and(0xFF)
 
-private fun terrainManifest(json: String): BasemapStyleManifest {
+internal fun terrainManifest(json: String): BasemapStyleManifest {
     val outcome = deriveBasemapStyleManifest(json.encodeToByteArray(), TERRAIN_STYLE_BASE_URI)
     return (outcome as BasemapStyleManifestOutcome.Derived).manifest
 }
 
 /**
- * One [ValidatedDemTile] shaped exactly as `acquireTerrainTiles` shapes it, with a one-byte payload
+ * One [DemTileContent] shaped exactly as `acquireTerrainTileContent` shapes it, with a one-byte payload
  * identifying the tile it belongs to. No rasteriser is involved: matching a result onto its request never
  * reads the bytes, which is what lets the hardest case in this suite run on every target.
  */
-private fun demTile(tile: CanonicalBasemapTile, payload: Int): ValidatedDemTile {
+private fun demTile(tile: CanonicalBasemapTile, payload: Int): DemTileContent {
     val id = TileId(z = tile.lod, x = tile.canonicalX, y = tile.tileY)
-    return ValidatedDemTile(
+    return DemTileContent(
         requestedTile = id,
         sourceTile = id,
         sourceId = TERRAIN_SOURCE_ID_DIGEST,
         encoding = TerrainDemEncoding.TERRARIUM,
-        bytes = byteArrayOf(payload.toByte()),
-        contentDigest = TERRAIN_SOURCE_ID_DIGEST,
+        contentDigest = "payload-$payload",
         texels = DemTexels(width = 1, height = 1, rgba = byteArrayOf(payload.toByte(), 0, 0, -1)),
     )
 }
@@ -735,13 +836,27 @@ private fun demTile(tile: CanonicalBasemapTile, payload: Int): ValidatedDemTile 
  * a DEM neighbourhood as concurrent `Dispatchers.Default` children, so a `MutableList` genuinely loses
  * entries here.
  */
-private class RecordingTerrainTransport(private val statusCode: Int = 404) : Transport {
+internal class RecordingTerrainTransport(
+    private val statusCode: Int = 404,
+    var body: ByteArray = ByteArray(0),
+) : Transport {
     private val urls = ConcurrentRecorder<String>()
 
     suspend fun requestedUrls(): List<String> = urls.snapshot()
 
     override suspend fun execute(request: TransportRequest): TransportResponse {
         urls.record(request.locator.value)
-        return TransportResponse(statusCode = statusCode, body = ByteArray(0))
+        return TransportResponse(statusCode = statusCode, body = body)
     }
 }
+
+private fun cachedTexels(digest: String, tileSizePx: Int = 1): com.rohittp.reng.internal.terrain.DemTexels =
+    requireNotNull(
+        demTexelsOf(
+            width = tileSizePx,
+            height = tileSizePx,
+            rgba = ByteArray(tileSizePx * tileSizePx * 4),
+            tileSizePx = tileSizePx,
+            contentDigest = digest,
+        ),
+    )

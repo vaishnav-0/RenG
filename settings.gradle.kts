@@ -17,13 +17,20 @@ plugins {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        exclusiveContent {
-            forRepository {
-                maven {
-                    name = "Rentile"
-                    url = uri("https://maven.rohittp.com")
-                }
+        val localRentile = mavenLocal {
+            content {
+                includeVersionByRegex("com\\.rohittp\\.rentile", ".*", ".*-local.*")
             }
+        }
+        val remoteRentile = maven {
+            name = "Rentile"
+            url = uri("https://maven.rohittp.com")
+            content {
+                excludeVersionByRegex("com\\.rohittp\\.rentile", ".*", ".*-local.*")
+            }
+        }
+        exclusiveContent {
+            forRepositories(localRentile, remoteRentile)
             filter {
                 includeGroup("com.rohittp.rentile")
             }
@@ -41,4 +48,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "RenG"
 include(":kmp")
- 

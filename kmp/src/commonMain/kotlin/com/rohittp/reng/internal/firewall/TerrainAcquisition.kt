@@ -10,12 +10,14 @@ import com.rohittp.reng.internal.terrain.DemEncoding
 import com.rohittp.reng.internal.terrain.DemTexels
 import com.rohittp.reng.internal.terrain.DemTileCoordinate
 import com.rohittp.reng.internal.terrain.demTexelsOf
+import com.rohittp.rentile.DemTileContent
 import com.rohittp.rentile.GroundRadianceDescriptor
 import com.rohittp.rentile.PreparedStyle
 import com.rohittp.rentile.TerrainDemEncoding
 import com.rohittp.rentile.TerrainSourceDescriptor
 import com.rohittp.rentile.TileId
-import com.rohittp.rentile.ValidatedDemTile
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Cycle C's task 20, finally: the style's terrain descriptor, its ground radiance, and the DEM tiles for
@@ -28,18 +30,20 @@ import com.rohittp.rentile.ValidatedDemTile
  *
  * **Nothing Rentile-shaped leaves this file.** `TerrainDemEncoding` becomes
  * [com.rohittp.reng.internal.terrain.DemEncoding] and `TileId` becomes
- * [com.rohittp.reng.internal.terrain.DemTileCoordinate] here, and `ValidatedDemTile.texels` becomes
+ * [com.rohittp.reng.internal.terrain.DemTileCoordinate] here, and `DemTileContent.texels` becomes
  * [com.rohittp.reng.internal.terrain.DemTexels] here, which is the same boundary
  * [engineKeyedResourceClassOf] and [BasemapEngineHost.engineTileIdOf] already draw: an engine type is
  * named in `internal/firewall` and nowhere else, so terrain sampling and terrain drawing never import the
  * engine's vocabulary to do arithmetic.
  *
  * **The pixels cross already decoded, and RenG decodes no DEM anywhere.** Rentile decodes a DEM to
- * validate it and, since `0.7.0`, keeps the result; RenG used to re-decode the encoded bytes with its own
+ * validate it and supplies the decoded result; RenG used to re-decode the encoded bytes with its own
  * PNG decoder, and five of the corpus's six terrain styles serve **WebP**, so every one of those tiles
  * fetched 200 and was silently thrown away. The encoded bytes are therefore **not** carried onward: they
  * had exactly one consumer, that decode, and holding a megabyte a tile for nothing is not free at a
  * hundred tiles a frame.
+ * Verified content digests let this instance hold decoded texels across frames while Rentile still
+ * reads and verifies the resource bytes on every acquisition.
  *
  * **The ring is why this is not a one-line call.** A DEM grid is edge-*exclusive*: texel `i` is centred at
  * `(i + 0.5)/N`, so a tile boundary sits half a texel outside the outermost texel centre and is
@@ -56,7 +60,7 @@ import com.rohittp.rentile.ValidatedDemTile
  * 2. **Results can be shorter than the request, silently.** Tiles below the source's `minimumZoom` or
  *    outside its `bounds` are dropped through `mapNotNull` -- no diagnostic, no exception -- and
  *    [TerrainSourceDescriptor] exposes no `bounds`, so RenG cannot predict which. [matchDemTiles]
- *    therefore matches on [ValidatedDemTile.requestedTile] and never on position: index matching against a
+ *    therefore matches on [DemTileContent.requestedTile] and never on position: index matching against a
  *    short list shifts every tile after the first gap, turning a missing picture into a plausible wrong
  *    one (ADR 0041).
  * 3. **One failing tile fails the whole call** (`throwAcquisitionFailures`), and RenG's contract forbids a
@@ -72,7 +76,9 @@ import com.rohittp.rentile.ValidatedDemTile
 internal class TerrainAcquisition(
     private val host: BasemapEngineHost,
     private val sha256: Sha256Function = AcceleratedSha256,
+    decodedDemCapacityBytes: Long = 48L * 1024 * 1024,
 ) {
+    private val decodedDemTexels = DecodedDemTexels(decodedDemCapacityBytes)
 
     /**
      * The `terrain` source, once RenG and the engine have been confirmed to mean the same one.
@@ -145,18 +151,22 @@ internal class TerrainAcquisition(
             return TerrainAcquisitionOutcome.Acquired(source, emptyList(), emptyMap())
         }
 
+        // Strong references outlive the engine call even if another frame evicts these entries.
+        val heldTexels = decodedDemTexels.snapshot()
         val results = try {
-            host.acquireTerrainTiles(style, requested)
+            host.acquireTerrainTileContent(style, requested, heldContentDigests = heldTexels.keys)
         } catch (failure: RenGException) {
             return TerrainAcquisitionOutcome.Degraded(
                 reason = TerrainDegradationReason.ACQUISITION_FAILED,
                 failure = failure,
             )
         }
+        val matched = matchDemTiles(requested, results, source.tileSizePx, heldTexels)
+        decodedDemTexels.recordUse(matched.values.map { it.texels })
         return TerrainAcquisitionOutcome.Acquired(
             source,
             requested,
-            matchDemTiles(requested, results, source.tileSizePx),
+            matched,
         )
     }
 
@@ -166,7 +176,7 @@ internal class TerrainAcquisition(
      *
      * `internal` rather than private because this is where this class's hardest guarantee lives and it is
      * the one seam a test can drive with a deliberately short, deliberately reordered result list without
-     * needing a rasteriser: [ValidatedDemTile] is an ordinary public Rentile class with a public
+     * needing a rasteriser: [DemTileContent] is an ordinary public Rentile class with a public
      * constructor.
      *
      * A result naming a tile that was never requested is dropped rather than reported. Rentile derives
@@ -180,24 +190,60 @@ internal class TerrainAcquisition(
      * diagnostic already reports. Rentile bounds a DEM's dimensions against its own policy ceiling and
      * never against the `tileSizePx` its own `TerrainSourceDescriptor` declares, which is why this is
      * still RenG's check to make.
+     *
+     * Null texels resolve only through [heldTexels], the strong snapshot advertised to the engine.
+     * An unexpectedly missing digest is absent by the same rule, never a failed frame.
      */
     internal fun matchDemTiles(
         requested: List<CanonicalBasemapTile>,
-        results: List<ValidatedDemTile>,
+        results: List<DemTileContent>,
         tileSizePx: Int,
+        heldTexels: Map<String, DemTexels> = emptyMap(),
     ): Map<CanonicalBasemapTile, AcquiredDemTile> {
         if (results.isEmpty()) return emptyMap()
         val byRequestedTile = results.associateBy { it.requestedTile }
         val matched = LinkedHashMap<CanonicalBasemapTile, AcquiredDemTile>(requested.size)
         requested.forEach { tile ->
             val dem = byRequestedTile[host.engineTileIdOf(tile)] ?: return@forEach
-            acquiredDemTileOf(dem, tileSizePx)?.let { matched[tile] = it }
+            acquiredDemTileOf(dem, tileSizePx, heldTexels)?.let { matched[tile] = it }
         }
         return matched
     }
 
     private fun sha256Hex(value: String): String =
         sha256.digest(CanonicalBytes(value.encodeToByteArray())).lowercaseHex
+}
+
+/**
+ * Renderer-owned decoded content, in least-to-most recently used order. Only digest identifies the
+ * raw channels; tile coordinates, style and encoding belong to each acquisition's metadata.
+ * Snapshots retain strong references while concurrent frames read and verify their resources.
+ */
+internal class DecodedDemTexels(private val capacityBytes: Long) {
+    init {
+        require(capacityBytes >= 0L)
+    }
+
+    private val mutex = Mutex()
+    private val entries = LinkedHashMap<String, DemTexels>()
+    private var sizeBytes = 0L
+
+    suspend fun snapshot(): Map<String, DemTexels> = mutex.withLock { LinkedHashMap(entries) }
+
+    suspend fun recordUse(texels: Iterable<DemTexels>) = mutex.withLock {
+        texels.forEach { texel ->
+            entries.remove(texel.contentDigest)?.let { sizeBytes -= byteCount(it) }
+            entries[texel.contentDigest] = texel
+            sizeBytes += byteCount(texel)
+            while (sizeBytes > capacityBytes) {
+                val eldest = entries.keys.first()
+                sizeBytes -= byteCount(entries.remove(eldest)!!)
+            }
+        }
+    }
+
+    private fun byteCount(texels: DemTexels): Long =
+        texels.image.width.toLong() * texels.image.height.toLong() * 4L
 }
 
 /**
@@ -224,16 +270,23 @@ private fun terrainSourceOf(descriptor: TerrainSourceDescriptor, styleSourceId: 
  * `dem.texels` is the engine's `DemTexels`: tightly packed RGBA8, four bytes a texel in R, G, B, A
  * order, rows top-down from the tile's north edge, never premultiplied and with no colour-space
  * conversion. That is byte-for-byte RenG's own canonical decoded form, which is why
- * [com.rohittp.reng.internal.terrain.demTexelsOf] copies rather than converts.
+ * [com.rohittp.reng.internal.terrain.demTexelsOf] adopts the fresh caller-owned array without copying.
  */
-private fun acquiredDemTileOf(dem: ValidatedDemTile, tileSizePx: Int): AcquiredDemTile? {
-    val texels = demTexelsOf(
-        width = dem.texels.width,
-        height = dem.texels.height,
-        rgba = dem.texels.rgba,
+private fun acquiredDemTileOf(
+    dem: DemTileContent,
+    tileSizePx: Int,
+    heldTexels: Map<String, DemTexels>,
+): AcquiredDemTile? {
+    val fresh = dem.texels
+    val texels = if (fresh != null) demTexelsOf(
+        width = fresh.width,
+        height = fresh.height,
+        rgba = fresh.rgba,
         tileSizePx = tileSizePx,
         contentDigest = dem.contentDigest,
-    ) ?: return null
+        takeOwnership = true,
+    ) else heldTexels[dem.contentDigest]?.forTileSize(tileSizePx)
+    if (texels == null) return null
     return AcquiredDemTile(
         requestedTile = demTileCoordinateOf(dem.requestedTile),
         sourceTile = demTileCoordinateOf(dem.sourceTile),
@@ -378,7 +431,7 @@ internal sealed interface TerrainSourceOutcome {
 /** Why a frame's ground draws flat although its style asked for terrain (ADR 0041). */
 internal enum class TerrainDegradationReason {
 
-    /** `acquireTerrainTiles` threw: one failing DEM tile fails the whole call, and RenG does not retry. */
+    /** `acquireTerrainTileContent` threw: one failing DEM fails the whole call, and RenG does not retry. */
     ACQUISITION_FAILED,
 
     /** RenG's manifest and the engine's compiled style do not name the same `terrain` source. */

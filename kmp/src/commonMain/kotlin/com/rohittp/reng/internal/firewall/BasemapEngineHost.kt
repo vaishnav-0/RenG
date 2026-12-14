@@ -68,6 +68,7 @@ import com.rohittp.rentile.TileSubstitutionPolicy
 import com.rohittp.rentile.TransportRequest as EngineTransportRequest
 import com.rohittp.rentile.TransportResponse as EngineTransportResponse
 import com.rohittp.rentile.ValidatedDemTile
+import com.rohittp.rentile.DemTileContent
 import com.rohittp.reng.internal.thread.PlatformLock
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
@@ -1032,20 +1033,23 @@ internal class BasemapEngineHost(
      * call (`throwAcquisitionFailures`), while tiles below the source's `minimumZoom` or outside its
      * `bounds` are dropped by `mapNotNull` with no diagnostic and no exception. Neither is decided here:
      * [TerrainAcquisition] owns both answers under ADR 0041, and it matches what comes back by
-     * [ValidatedDemTile.requestedTile] rather than by position for exactly the second reason.
+     * [DemTileContent.requestedTile] rather than by position for exactly the second reason.
+     * Held content still crosses the store and digest verification; only its decoded texels may be omitted.
      *
      * `distinct()` mirrors [prepareTiles]; Rentile de-duplicates again on its own side.
      */
-    suspend fun acquireTerrainTiles(
+    suspend fun acquireTerrainTileContent(
         style: PreparedStyle,
         tiles: List<CanonicalBasemapTile>,
-    ): List<ValidatedDemTile> {
+        heldContentDigests: Set<String>,
+    ): List<DemTileContent> {
         requireOpen()
         val operation = activeOperation ?: throw unplannedEngineExchangeFailure()
         return engineCall {
-            engine.acquireTerrainTiles(
+            engine.acquireTerrainTileContent(
                 style = style,
                 tiles = tiles.distinct().map(::engineTileIdOf),
+                heldContentDigests = heldContentDigests,
                 resourceAccess = engineAccessModeOf(operation.accessMode),
             )
         }

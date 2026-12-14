@@ -13,15 +13,18 @@ import com.rohittp.reng.internal.image.DecodedImage
  * [DecodedImage] is exactly the right carrier for that: Cycle C's canonical form is tightly packed,
  * **unpremultiplied** RGBA8, which is what `CONTEXT.md`'s **Terrain Sample** entry demands when it
  * says the samples must be bit-exact with no premultiplication -- and it is byte-for-byte the form
- * Rentile's `ValidatedDemTile.texels` is documented to arrive in, so adopting one is a copy rather
- * than a conversion.
+ * Rentile's `DemTileContent.texels` is documented to arrive in, so adopting one needs no conversion.
  *
- * [contentDigest] is Rentile's `ValidatedDemTile.contentDigest`, carried through
+ * [contentDigest] is Rentile's `DemTileContent.contentDigest`, carried through
  * [com.rohittp.reng.internal.firewall.AcquiredDemTile]. It is here rather than alongside because
  * [PaddedDemTexture.contentKey] is composed from the digests of all nine tiles, and a padded texture
  * keyed on its centre alone is stale the moment an absent neighbour arrives -- see that property.
  */
-internal class DemTexels(val image: DecodedImage, val contentDigest: String)
+internal class DemTexels(val image: DecodedImage, val contentDigest: String) {
+    /** Rechecks a held image against this frame's source, which may declare a different size. */
+    fun forTileSize(tileSizePx: Int): DemTexels? =
+        takeIf { validDemTexelShape(image.width, image.height, image.byteCount, tileSizePx) }
+}
 
 /**
  * Adopts one acquired DEM tile's **already-decoded** texels, or refuses them for the one thing the
@@ -53,6 +56,10 @@ internal class DemTexels(val image: DecodedImage, val contentDigest: String)
  *
  * **Nothing here throws** (ADR 0041): a refusal that threw would take the frame with it, and terrain
  * is the one basemap resource that degrades to a picture RenG has already shipped.
+ *
+ * With [takeOwnership], the caller transfers the array and must neither mutate nor retain it. Only
+ * fresh caller-owned arrays, such as Rentile's `DemTileContent.texels`, may use that path. The default
+ * copies [rgba] so callers can continue to hold and use their array.
  */
 internal fun demTexelsOf(
     width: Int,
@@ -60,11 +67,17 @@ internal fun demTexelsOf(
     rgba: ByteArray,
     tileSizePx: Int,
     contentDigest: String,
+    takeOwnership: Boolean = false,
 ): DemTexels? {
-    if (tileSizePx <= 0 || width != tileSizePx || height != tileSizePx) return null
-    if (rgba.size.toLong() != width.toLong() * height.toLong() * RGBA_CHANNELS.toLong()) return null
-    return DemTexels(DecodedImage(width = width, height = height, rgba = rgba), contentDigest)
+    if (!validDemTexelShape(width, height, rgba.size, tileSizePx)) return null
+    val image = if (takeOwnership) DecodedImage.takeOwnership(width, height, rgba)
+    else DecodedImage(width = width, height = height, rgba = rgba)
+    return DemTexels(image, contentDigest)
 }
+
+private fun validDemTexelShape(width: Int, height: Int, byteCount: Int, tileSizePx: Int): Boolean =
+    tileSizePx > 0 && width == tileSizePx && height == tileSizePx &&
+        byteCount.toLong() == width.toLong() * height.toLong() * RGBA_CHANNELS.toLong()
 
 /**
  * The eight tiles whose texels a padded DEM borrows, named by compass direction.
