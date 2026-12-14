@@ -67,6 +67,9 @@ internal enum class InternalPipelineRole(internal val wireValue: Int) {
      * source, on [CONSUMER_STICKER]'s reasoning. Appended so no existing identity moves.
      */
     CONSUMER_LINE(17),
+
+    GEOMETRY_DRAPE_GLOBE(18),
+    GEOMETRY_DRAPE_MERCATOR(19),
 }
 
 /**

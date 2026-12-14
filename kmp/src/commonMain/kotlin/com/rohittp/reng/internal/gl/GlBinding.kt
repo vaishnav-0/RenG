@@ -87,6 +87,13 @@ internal interface GlBinding {
     fun bindBufferRange(target: Int, index: Int, buffer: Int, offset: Int, size: Int)
     fun bufferData(target: Int, size: Int, data: ByteArray?, usage: Int)
     fun bufferSubData(target: Int, offset: Int, size: Int, data: ByteArray)
+
+    /**
+     * Reads `out.size` floats from the buffer bound to [target], starting at byte [offsetBytes], by
+     * mapping that range for reading and unmapping it again. False when the driver refuses the map, in
+     * which case [out] is unchanged. Only the transform-feedback self-check reads a buffer back.
+     */
+    fun readBufferFloats(target: Int, offsetBytes: Int, out: FloatArray): Boolean
     fun genVertexArrays(count: Int, out: IntArray)
     fun deleteVertexArrays(count: Int, names: IntArray)
     fun bindVertexArray(array: Int)

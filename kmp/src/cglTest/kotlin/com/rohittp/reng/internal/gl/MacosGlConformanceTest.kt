@@ -7,6 +7,8 @@ import com.rohittp.reng.LATITUDE_PROBE_PIXELS
 import com.rohittp.reng.MODEL_READBACK_PIXELS
 import com.rohittp.reng.runBasemapReadbackSuite
 import com.rohittp.reng.GEOMETRY_SUBDIVISION_READBACK_PIXELS
+import com.rohittp.reng.ProjectionMode
+import com.rohittp.reng.runGeometryDrapeReadbackSuite
 import com.rohittp.reng.runGeometrySubdivisionReadbackSuite
 import com.rohittp.reng.GEOMETRY_BLEND_READBACK_PIXELS
 import com.rohittp.reng.runGeometryBlendReadbackSuite
@@ -700,6 +702,35 @@ class MacosGlConformanceTest {
                 binding.viewport(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
                 binding.scissor(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
                 runTerrainFrameReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+            } finally {
+                fixture.destroy()
+            }
+        }
+    }
+
+    @Test fun theGeometryDrapeReadbackSuitePassesOnBothAppleRasterisers() {
+        listOf(MacosGlRenderer.DEFAULT, MacosGlRenderer.SOFTWARE).forEach { renderer ->
+            val fixture = CglCoreProfileContext.createOrNull(renderer) ?: return@forEach
+            try {
+                val binding = bindOrFail()
+                binding.viewport(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
+                binding.scissor(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
+                try {
+                    runGeometryDrapeReadbackSuite(
+                        binding = binding,
+                        probe = fixture.probe,
+                        dialect = ShaderDialect.DESKTOP,
+                        // Both drape on the GPU. The software rasteriser's sin/cos move its globe ground
+                        // ~700 px at this zoom and the GPU drape with it (ADR 0117), so there the exact
+                        // CPU drape is off the ground and is no reference.
+                        expectsGpuDrape = { true },
+                        cpuIsTheReference = { mode ->
+                            renderer == MacosGlRenderer.DEFAULT || mode == ProjectionMode.MERCATOR
+                        },
+                    )
+                } catch (failure: AssertionError) {
+                    throw AssertionError("$renderer: ${failure.message}", failure)
+                }
             } finally {
                 fixture.destroy()
             }

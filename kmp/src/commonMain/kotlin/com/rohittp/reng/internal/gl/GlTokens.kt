@@ -80,6 +80,7 @@ internal const val GL_TRANSFORM_FEEDBACK_BUFFER: Int = 0x8C8E
 internal const val GL_TRANSFORM_FEEDBACK_BUFFER_BINDING: Int = 0x8C8F
 internal const val GL_INTERLEAVED_ATTRIBS: Int = 0x8C8C
 internal const val GL_RASTERIZER_DISCARD: Int = 0x8C89
+internal const val GL_MAP_READ_BIT: Int = 0x0001
 internal const val GL_POINTS: Int = 0x0000
 internal const val GL_VERTEX_ARRAY_BINDING: Int = 0x85B5
 internal const val GL_STATIC_DRAW: Int = 0x88E4

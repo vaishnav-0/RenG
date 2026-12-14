@@ -5,8 +5,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class GlEntryPointRosterTest {
-    @Test fun rosterHasExactlyNinetySevenEntryPoints() {
-        assertEquals(97, GlEntryPoint.entries.size)
+    @Test fun rosterHasExactlyNinetyNineEntryPoints() {
+        assertEquals(99, GlEntryPoint.entries.size)
     }
 
     @Test fun theRosterContainsTheThreeUniformSettersTheShaderInterfaceNeeds() {

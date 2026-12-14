@@ -314,6 +314,16 @@ internal class RecordingGlBinding : GlBinding {
         bufferDataPayloads[target] = data
     }
 
+    /** What [readBufferFloats] answers; unset means every read sees zeros. */
+    var bufferFloats: FloatArray? = null
+
+    override fun readBufferFloats(target: Int, offsetBytes: Int, out: FloatArray): Boolean {
+        log += "readBufferFloats(${hex(target)},$offsetBytes,${out.size})"
+        val source = bufferFloats
+        if (source == null) out.fill(0f) else source.copyInto(out, endIndex = minOf(out.size, source.size))
+        return true
+    }
+
     override fun bufferSubData(target: Int, offset: Int, size: Int, data: ByteArray) {
         log += "bufferSubData(${hex(target)},$offset,$size)"
         bufferSubDataPayloads[target] = data

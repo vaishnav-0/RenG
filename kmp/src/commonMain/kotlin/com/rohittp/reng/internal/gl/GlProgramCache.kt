@@ -22,12 +22,14 @@ internal class GlProgramCache {
         vertexPlan: ShaderProfilePlan,
         fragmentPlan: ShaderProfilePlan,
         consumerAuthored: Boolean = false,
+        transformFeedbackVaryings: Array<String>? = null,
         infoLogObserver: ShaderInfoLogObserver = ShaderInfoLogObserver { _, _ -> },
     ): GlProgramResult {
         programs[key]?.let { return GlProgramResult.Linked(it) }
         val result = compileShaderProgram(
             binding, dialect, key, vertexPlan, fragmentPlan,
             consumerAuthored = consumerAuthored,
+            transformFeedbackVaryings = transformFeedbackVaryings,
             infoLogObserver = infoLogObserver,
         )
         if (result is GlProgramResult.Linked) programs[key] = result.program

@@ -112,4 +112,7 @@ internal enum class GlEntryPoint(internal val cName: String) {
     BEGIN_TRANSFORM_FEEDBACK("glBeginTransformFeedback"),
     END_TRANSFORM_FEEDBACK("glEndTransformFeedback"),
     BIND_BUFFER_RANGE("glBindBufferRange"),
+    // The transform-feedback self-check's readback. Appended for the same ordinal stability.
+    MAP_BUFFER_RANGE("glMapBufferRange"),
+    UNMAP_BUFFER("glUnmapBuffer"),
 }

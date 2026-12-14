@@ -647,7 +647,7 @@ private fun assembleGeometryGrid(
  * The geometry's Mercator box and altitudes, with every corner validated in `resolveGeometry`'s own
  * order so the globe arm and the Mercator arm reject the identical geometries identically.
  */
-private fun validatedGeometryMercatorBounds(geometry: Geometry): SpatialOutcome<GeometryMercatorBounds> {
+internal fun validatedGeometryMercatorBounds(geometry: Geometry): SpatialOutcome<GeometryMercatorBounds> {
     val geographicCorners = listOf(
         GeographicPosition(geometry.topLeft.x, geometry.topLeft.y, geometry.topLeft.z),
         GeographicPosition(geometry.topLeft.x, geometry.bottomRight.y, geometry.topLeft.z),
@@ -672,7 +672,7 @@ private fun validatedGeometryMercatorBounds(geometry: Geometry): SpatialOutcome<
     )
 }
 
-private class GeometryMercatorBounds(
+internal class GeometryMercatorBounds(
     val westX: Double,
     val eastX: Double,
     val northY: Double,

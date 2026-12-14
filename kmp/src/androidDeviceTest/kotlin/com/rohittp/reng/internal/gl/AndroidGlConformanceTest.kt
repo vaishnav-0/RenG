@@ -37,6 +37,8 @@ import com.rohittp.reng.GLOBE_FRAME_READBACK_PIXELS
 import com.rohittp.reng.runGlobeFrameReadbackSuite
 import com.rohittp.reng.TERRAIN_FRAME_READBACK_PIXELS
 import com.rohittp.reng.runGlobeGroundReadbackSuite
+import com.rohittp.reng.ProjectionMode
+import com.rohittp.reng.runGeometryDrapeReadbackSuite
 import com.rohittp.reng.runTerrainFrameReadbackSuite
 import com.rohittp.reng.runLatitudePrecisionProbeSuite
 import com.rohittp.reng.runVertexTextureFetchProbeSuite
@@ -100,7 +102,7 @@ class AndroidGlConformanceTest {
      * as a silent wrong answer somewhere later.
      */
     @Test fun everyRosterEntryPointResolvesOnThisDriver() {
-        assertEquals(97, GlEntryPoint.entries.size)
+        assertEquals(99, GlEntryPoint.entries.size)
         withCurrentContext { binding ->
             val adoption = adoptRenderContext(binding)
             val adopted = adoption as? RenderContextAdoption.Adopted
@@ -440,6 +442,32 @@ class AndroidGlConformanceTest {
             binding.viewport(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
             binding.scissor(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
             runTerrainFrameReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+        } finally {
+            fixture.destroy()
+        }
+    }
+
+    /**
+     * The GPU drape of ground-relative geometry on a phone GPU: its self-check must accept both
+     * programs, and Mercator must then match the CPU drape. A refusal fails the path case, which names
+     * the projection, rather than passing quietly on the CPU fallback.
+     */
+    @Test fun theGeometryDrapeReadbackSuitePassesOnARealEsContext() {
+        val fixture = PbufferEglContext.create()
+        try {
+            val binding = bindOrFail()
+            binding.viewport(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
+            binding.scissor(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
+            runGeometryDrapeReadbackSuite(
+                binding = binding,
+                probe = fixture.probe,
+                dialect = ShaderDialect.GLES,
+                expectsGpuDrape = { true },
+                // Mali-G615's sin/cos are ~1e-5 off, which moves this zoom-13 globe ground ~7 px; the
+                // GPU drape moves with it (it paints 100%), while the exact CPU drape paints 49% because
+                // it is partly under that ground (ADR 0117). The CPU is no reference for this globe.
+                cpuIsTheReference = { mode -> mode == ProjectionMode.MERCATOR },
+            )
         } finally {
             fixture.destroy()
         }

@@ -100,6 +100,8 @@ internal class GeometryPipeline(
      * context; this is the reference taken at creation.
      */
     override val consumerShadow: ConsumerValueShadow,
+    /** Separate element binding and pointers for transform-feedback output. */
+    val drapedVertexArray: Int = 0,
 ) : ShadowedConsumerProgram {
     /**
      * Consumer uniform and sampler names resolved against [program], memoised on first use.
@@ -243,6 +245,8 @@ internal fun createGeometryPipeline(
     val names = IntArray(1)
     binding.genVertexArrays(1, names)
     val vertexArray = names[0]
+    binding.genVertexArrays(1, names)
+    val drapedVertexArray = names[0]
     binding.genBuffers(1, names)
     val vertexBuffer = names[0]
     binding.genBuffers(1, names)
@@ -289,6 +293,7 @@ internal fun createGeometryPipeline(
             key = key,
             program = program,
             vertexArray = vertexArray,
+            drapedVertexArray = drapedVertexArray,
             vertexBuffer = vertexBuffer,
             indexBuffer = indexBuffer,
             positionAttributeLocation = positionLocation,
@@ -308,7 +313,7 @@ internal fun deleteGeometryPipeline(
     cache: GlProgramCache,
     pipeline: GeometryPipeline,
 ) {
-    binding.deleteVertexArrays(1, intArrayOf(pipeline.vertexArray))
+    binding.deleteVertexArrays(2, intArrayOf(pipeline.vertexArray, pipeline.drapedVertexArray))
     // Both buffers explicitly, for the reason `deleteUploadedPrimitive` already records: deleting a
     // VAO frees the VAO object alone, never the buffers whose bindings it recorded.
     binding.deleteBuffers(2, intArrayOf(pipeline.vertexBuffer, pipeline.indexBuffer))
@@ -435,6 +440,92 @@ internal fun drawGeometry(
     val indexByteCount = pipeline.packIndexBytes(grid.triangleIndices)
     binding.bufferData(GL_ELEMENT_ARRAY_BUFFER, indexByteCount, pipeline.indexBytes, GL_DYNAMIC_DRAW)
 
+    bindGeometryDrawValues(
+        binding = binding,
+        pipeline = pipeline,
+        modelViewProjection = modelViewProjection,
+        resolutionWidthPixels = resolutionWidthPixels,
+        resolutionHeightPixels = resolutionHeightPixels,
+        boundsWestSouthEastNorthDegrees = boundsWestSouthEastNorthDegrees,
+        frameIndex = frameIndex,
+        consumerUniforms = uniformsSnapshot,
+        consumerTextures = texturesSnapshot,
+        emissionPass = emissionPass,
+        consumerReplay = consumerReplay,
+    )
+
+    binding.drawElements(GL_TRIANGLES, grid.triangleIndices.size, GL_UNSIGNED_SHORT, 0)
+}
+
+/** Draws feedback output through the consumer's unchanged program and its own VAO. */
+internal fun drawDrapedGeometry(
+    binding: GlBinding,
+    pipeline: GeometryPipeline,
+    draped: DrapedGeometry,
+    modelViewProjection: FloatArray,
+    resolutionWidthPixels: Float,
+    resolutionHeightPixels: Float,
+    boundsWestSouthEastNorthDegrees: FloatArray,
+    frameIndex: Long,
+    consumerUniforms: Map<String, ShaderValue> = emptyMap(),
+    consumerTextures: Map<String, Int> = emptyMap(),
+    emissionPass: Int = 0,
+    consumerReplay: EmitterConsumerValues? = null,
+) {
+    require(modelViewProjection.size == GEOMETRY_MVP_FLOAT_COUNT)
+    require(boundsWestSouthEastNorthDegrees.size == GEOMETRY_BOUNDS_FLOAT_COUNT)
+    require(consumerTextures.size <= MAXIMUM_CONSUMER_TEXTURES)
+    if (draped.parts.isEmpty()) return
+    binding.useProgram(pipeline.program)
+    binding.bindVertexArray(pipeline.drapedVertexArray)
+    binding.bindBuffer(GL_ARRAY_BUFFER, draped.outputBuffer)
+    bindGeometryDrawValues(
+        binding = binding,
+        pipeline = pipeline,
+        modelViewProjection = modelViewProjection,
+        resolutionWidthPixels = resolutionWidthPixels,
+        resolutionHeightPixels = resolutionHeightPixels,
+        boundsWestSouthEastNorthDegrees = boundsWestSouthEastNorthDegrees,
+        frameIndex = frameIndex,
+        consumerUniforms = consumerUniforms,
+        consumerTextures = consumerTextures,
+        emissionPass = emissionPass,
+        consumerReplay = consumerReplay,
+    )
+    for (part in draped.parts) {
+        if (pipeline.positionAttributeLocation >= 0) {
+            binding.enableVertexAttribArray(pipeline.positionAttributeLocation)
+            binding.vertexAttribPointer(
+                pipeline.positionAttributeLocation, GEOMETRY_POSITION_COMPONENT_COUNT, GL_FLOAT,
+                false, DRAPED_VERTEX_STRIDE_BYTES, part.outputOffset,
+            )
+        }
+        if (pipeline.texCoordAttributeLocation >= 0) {
+            binding.enableVertexAttribArray(pipeline.texCoordAttributeLocation)
+            binding.vertexAttribPointer(
+                pipeline.texCoordAttributeLocation, GEOMETRY_TEXCOORD_COMPONENT_COUNT, GL_FLOAT,
+                false, DRAPED_VERTEX_STRIDE_BYTES, part.outputOffset + GEOMETRY_TEXCOORD_OFFSET_BYTES,
+            )
+        }
+        binding.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, part.mesh.indexBuffer)
+        binding.drawElements(GL_TRIANGLES, part.mesh.indexCount, GL_UNSIGNED_SHORT, 0)
+    }
+}
+
+/** Both geometry paths bind exactly the same documented and consumer values. */
+private fun bindGeometryDrawValues(
+    binding: GlBinding,
+    pipeline: GeometryPipeline,
+    modelViewProjection: FloatArray,
+    resolutionWidthPixels: Float,
+    resolutionHeightPixels: Float,
+    boundsWestSouthEastNorthDegrees: FloatArray,
+    frameIndex: Long,
+    consumerUniforms: Map<String, ShaderValue>,
+    consumerTextures: Map<String, Int>,
+    emissionPass: Int,
+    consumerReplay: EmitterConsumerValues?,
+) {
     if (pipeline.modelViewProjectionLocation >= 0) {
         binding.uniformMatrix4fv(pipeline.modelViewProjectionLocation, 1, false, modelViewProjection)
     }
@@ -463,12 +554,10 @@ internal fun drawGeometry(
         bindConsumerValues(
             binding = binding,
             program = pipeline,
-            uniforms = uniformsSnapshot,
-            textures = texturesSnapshot,
+            uniforms = consumerUniforms,
+            textures = consumerTextures,
         )
     }
-
-    binding.drawElements(GL_TRIANGLES, grid.triangleIndices.size, GL_UNSIGNED_SHORT, 0)
 }
 
 /** Restores the documented emission flag after an emission redraw has finished. */

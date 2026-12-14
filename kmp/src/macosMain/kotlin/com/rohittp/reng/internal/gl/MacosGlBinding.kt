@@ -94,6 +94,7 @@ import platform.OpenGL3.glGetUniformLocation
 import platform.OpenGL3.glIsEnabled
 import platform.OpenGL3.glIsFramebuffer
 import platform.OpenGL3.glLinkProgram
+import platform.OpenGL3.glMapBufferRange
 import platform.OpenGL3.glPixelStorei
 import platform.OpenGL3.glReadBuffer
 import platform.OpenGL3.glReadPixels
@@ -106,6 +107,7 @@ import platform.OpenGL3.glTexSubImage2D
 import platform.OpenGL3.glTexParameteri
 import platform.OpenGL3.glTexStorage2D
 import platform.OpenGL3.glTransformFeedbackVaryings
+import platform.OpenGL3.glUnmapBuffer
 import platform.OpenGL3.glUniform1f
 import platform.OpenGL3.glUniform1i
 import platform.OpenGL3.glUniform1ui
@@ -398,6 +400,17 @@ internal object MacosGlBinding : GlBinding {
             return
         }
         data.usePinned { pinned -> glBufferData(target.toUInt(), size.toLong(), pinned.addressOf(0), usage.toUInt()) }
+    }
+
+    override fun readBufferFloats(target: Int, offsetBytes: Int, out: FloatArray): Boolean {
+        if (out.isEmpty()) return true
+        val mapped = glMapBufferRange(
+            target.toUInt(), offsetBytes.toLong(), out.size.toLong() * Float.SIZE_BYTES, GL_MAP_READ_BIT.toUInt(),
+        ) ?: return false
+        val floats = mapped.reinterpret<FloatVar>()
+        for (index in out.indices) out[index] = floats[index]
+        glUnmapBuffer(target.toUInt())
+        return true
     }
 
     override fun bufferSubData(target: Int, offset: Int, size: Int, data: ByteArray) {

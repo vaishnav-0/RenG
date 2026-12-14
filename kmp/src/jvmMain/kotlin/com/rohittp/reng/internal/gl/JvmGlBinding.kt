@@ -263,6 +263,16 @@ internal object JvmGlBinding : GlBinding {
         }
     }
 
+    override fun readBufferFloats(target: Int, offsetBytes: Int, out: FloatArray): Boolean {
+        if (out.isEmpty()) return true
+        val mapped = GL30C.glMapBufferRange(
+            target, offsetBytes.toLong(), out.size.toLong() * Float.SIZE_BYTES, GL30C.GL_MAP_READ_BIT,
+        ) ?: return false
+        mapped.order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer().get(out)
+        GL15C.glUnmapBuffer(target)
+        return true
+    }
+
     override fun bufferSubData(target: Int, offset: Int, size: Int, data: ByteArray) {
         if (data.isEmpty()) return
         staged(data, 0, minOf(size, data.size)) { address ->

@@ -250,6 +250,16 @@ internal object AndroidGlBinding : GlBinding {
         GLES30.glBufferData(target, size, data?.takeIf { it.isNotEmpty() }?.let(ByteBuffer::wrap), usage)
     }
 
+    override fun readBufferFloats(target: Int, offsetBytes: Int, out: FloatArray): Boolean {
+        if (out.isEmpty()) return true
+        val mapped = GLES30.glMapBufferRange(
+            target, offsetBytes, out.size * Float.SIZE_BYTES, GLES30.GL_MAP_READ_BIT,
+        ) as? ByteBuffer ?: return false
+        mapped.order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer().get(out)
+        GLES30.glUnmapBuffer(target)
+        return true
+    }
+
     override fun bufferSubData(target: Int, offset: Int, size: Int, data: ByteArray) {
         if (data.isEmpty()) return
         GLES30.glBufferSubData(target, offset, size, ByteBuffer.wrap(data))

@@ -39,9 +39,11 @@ import com.rohittp.reng.internal.gl.GeometryPipelineResult
 import com.rohittp.reng.internal.gl.GlBinding
 import com.rohittp.reng.internal.gl.GlLifecycleDriver
 import com.rohittp.reng.internal.gl.GlObjectHandle
+import com.rohittp.reng.internal.gl.GeometryDrapeCache
 import com.rohittp.reng.internal.gl.GlObjectRegistry
 import com.rohittp.reng.internal.gl.GlObjectType
 import com.rohittp.reng.internal.gl.GlProgramCache
+import com.rohittp.reng.internal.gl.GlProgramResult
 import com.rohittp.reng.internal.gl.GlobeGroundPipeline
 import com.rohittp.reng.internal.gl.GlobeGroundPipelineResult
 import com.rohittp.reng.internal.gl.GpuAllocationLease
@@ -405,6 +407,19 @@ internal class RenGRenderer(
      * model pipelines are, and deleted by `close()`.
      */
     private var globeGroundPipeline: GlobeGroundPipeline? = null
+
+    private val geometryDrapeCache = GeometryDrapeCache()
+    internal var useGpuGeometryDrape: Boolean = true
+    internal val geometryDrapeMeshBuildCount: Long get() = geometryDrapeCache.buildCount
+
+    /** Whether this context's [globe] drape program was refused and that projection drapes on the CPU. */
+    internal fun geometryDrapeRefused(globe: Boolean): Boolean = geometryDrapeCache.refused(globe)
+
+    /** How many parts the last drawn frame draped on the GPU; zero when it draped on the CPU. For tests. */
+    internal val geometryDrapePartsLastFrame: Int get() = geometryDrapeCache.partsThisFrame
+
+    /** The accepted [globe] drape program's self-check error (unit sphere, or Mercator pixels). For tests. */
+    internal fun geometryDrapeSelfCheckError(globe: Boolean): Double? = geometryDrapeCache.selfCheckError(globe)
 
     /**
      * ADR 0113's wave slope texture, generated and uploaded on the first lit frame whose water has waves and a
@@ -2820,6 +2835,7 @@ internal class RenGRenderer(
         labelPipeline = null
         iconPipeline = null
         globeGroundPipeline = null
+        geometryDrapeCache.forgetContext()
         waveTexture = null
         bloomResourceManager.forgetContext()
         stickerAnchorDepthTarget = null
@@ -3631,6 +3647,21 @@ internal class RenGRenderer(
             }
         }
 
+        if (useGpuGeometryDrape && scene.terrain?.surface?.isEmpty == false &&
+            sceneGroundTiles.isNotEmpty() &&
+            sceneGeometries.any { it.geometry.altitudeMode == AltitudeMode.GROUND_RELATIVE }
+        ) {
+            val result = geometryDrapeCache.ensureProgram(
+                binding = binding,
+                dialect = profile.dialect,
+                cache = programs,
+                globe = resolvedCamera is ResolvedGlobeCamera,
+                deriver = geometryKeyDeriver,
+            )
+            // Terrain must still draw when the optional feedback program is refused.
+            if (result is GlProgramResult.Failed) result.failure.diagnostic?.let { stagedDiagnostics += it }
+        }
+
         val content = SceneContent(
             camera = resolvedCamera,
             scene = scene,
@@ -3640,6 +3671,8 @@ internal class RenGRenderer(
             labelPipeline = label,
             iconPipeline = icon,
             globeGroundPipeline = globeGround,
+            geometryDrapeCache = geometryDrapeCache,
+            forceCpuGeometryDrape = !useGpuGeometryDrape,
             backdrop = resolvedBackdrop,
             bloom = frameBloom,
             bloomResources = resolvedBloomResources,
@@ -4514,6 +4547,7 @@ internal class RenGRenderer(
                 backdropPipeline?.let { deleteBackdropPipeline(binding, programs, it) }
                 groundPipeline?.let { deleteGroundPipeline(binding, programs, it) }
                 globeGroundPipeline?.let { deleteGlobeGroundPipeline(binding, programs, it) }
+                geometryDrapeCache.delete(binding, programs)
                 waveTexture?.let { binding.deleteTextures(1, intArrayOf(it)) }
                 bloomResourceManager.delete(binding)
                 stickerAnchorDepthTarget?.let { deleteStickerAnchorDepthTarget(binding, it) }

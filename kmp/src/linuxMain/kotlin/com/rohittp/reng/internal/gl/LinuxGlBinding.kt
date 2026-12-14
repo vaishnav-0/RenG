@@ -153,6 +153,10 @@ internal class LinuxGlBinding(table: List<COpaquePointer>) : GlBinding {
         table[GlEntryPoint.BIND_BUFFER_BASE.ordinal].reinterpret()
     private val bindBufferRangeFn: CPointer<CFunction<(UInt, UInt, UInt, Long, Long) -> Unit>> =
         table[GlEntryPoint.BIND_BUFFER_RANGE.ordinal].reinterpret()
+    private val mapBufferRangeFn: CPointer<CFunction<(UInt, Long, Long, UInt) -> COpaquePointer?>> =
+        table[GlEntryPoint.MAP_BUFFER_RANGE.ordinal].reinterpret()
+    private val unmapBufferFn: CPointer<CFunction<(UInt) -> UByte>> =
+        table[GlEntryPoint.UNMAP_BUFFER.ordinal].reinterpret()
     private val transformFeedbackVaryingsFn: CPointer<CFunction<
         (UInt, Int, CPointer<CPointerVar<ByteVar>>?, UInt) -> Unit>> =
         table[GlEntryPoint.TRANSFORM_FEEDBACK_VARYINGS.ordinal].reinterpret()
@@ -491,6 +495,17 @@ internal class LinuxGlBinding(table: List<COpaquePointer>) : GlBinding {
         data.usePinned { pinned ->
             bufferDataFn(target.toUInt(), size.toLong(), pinned.addressOf(0), usage.toUInt())
         }
+    }
+
+    override fun readBufferFloats(target: Int, offsetBytes: Int, out: FloatArray): Boolean {
+        if (out.isEmpty()) return true
+        val mapped = mapBufferRangeFn(
+            target.toUInt(), offsetBytes.toLong(), out.size.toLong() * Float.SIZE_BYTES, GL_MAP_READ_BIT.toUInt(),
+        ) ?: return false
+        val floats = mapped.reinterpret<FloatVar>()
+        for (index in out.indices) out[index] = floats[index]
+        unmapBufferFn(target.toUInt())
+        return true
     }
 
     override fun bufferSubData(target: Int, offset: Int, size: Int, data: ByteArray) {

@@ -734,7 +734,7 @@ private fun assertTheTwoProjectionsDisplaceTheSameGroundAndPartByCurvature(fixtu
 // ---- the fixture ---------------------------------------------------------------------------------
 
 /** Which DEM the transport serves for a given tile, for the frame about to be drawn. */
-private enum class DemRelief {
+internal enum class DemRelief {
     /** Every tile at sea level: the negative, and every case's control. */
     SEA_LEVEL,
 
@@ -2448,7 +2448,7 @@ private const val MINIMUM_PLAIN_SENSITIVITY_PIXELS: Int = 256
 
 private const val TERRAIN_STYLE_URL: String = "https://styles.example/terrain-frame.json"
 private const val PLAIN_STYLE_URL: String = "https://styles.example/terrain-frame-plain.json"
-private const val FINE_TERRAIN_STYLE_URL: String = "https://styles.example/terrain-frame-fine.json"
+internal const val FINE_TERRAIN_STYLE_URL: String = "https://styles.example/terrain-frame-fine.json"
 private const val TERRAIN_STICKER_URL: String = "https://images.example/terrain-frame-sticker.png"
 private const val TERRAIN_TILE_TEMPLATE: String = "https://tiles.example/tf/{z}/{x}/{y}.png"
 private const val TERRAIN_DEM_TEMPLATE: String = "https://tiles.example/tfd/{z}/{x}/{y}.png"
@@ -2526,7 +2526,7 @@ private val PLAIN_STYLE_JSON: String =
  * template -- a different source, a stale style -- fails closed here rather than being handed a
  * plausible body.
  */
-private class TerrainFrameTransport : Transport {
+internal class TerrainFrameTransport : Transport {
     var relief: DemRelief = DemRelief.SEA_LEVEL
 
     private val requestLock = Mutex()
@@ -2596,7 +2596,7 @@ private fun tilePng(url: String): ByteArray =
  * Reads nothing and writes nothing, which is what forces every DEM through the transport on every
  * frame and lets [TerrainFrameTransport.relief] mean what it says.
  */
-private class TerrainFrameStore : Store {
+internal class TerrainFrameStore : Store {
     override suspend fun read(key: RawResourceKey): StoredRawResource? = null
 
     override suspend fun write(key: RawResourceKey, resource: StoredRawResource): Unit = Unit

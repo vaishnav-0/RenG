@@ -577,6 +577,8 @@ internal class SceneContent(
      * Without it -- every other frame, and a context that refused the copy -- stickers draw as before.
      */
     private val stickerAnchorDepth: StickerAnchorDepthTarget? = null,
+    private val geometryDrapeCache: GeometryDrapeCache? = null,
+    private val forceCpuGeometryDrape: Boolean = false,
 ) : GlFrameContent {
 
     /**
@@ -664,6 +666,8 @@ internal class SceneContent(
             drawGroundPhase(binding)
         }
 
+        val gpuDrapes = drapeGeometries(binding)
+
         val geometryViewProjection = if (scene.geometries.isEmpty()) {
             null
         } else {
@@ -714,54 +718,65 @@ internal class SceneContent(
                             applyPremultipliedBlendMode(binding, sceneGeometry.geometry.blend)
                             currentBlend = sceneGeometry.geometry.blend
                         }
-                        // Subdivided and CPU-projected in both projection modes, so the matrix stays
-                        // linear and a consumer shader pair survives a globe unchanged (ADR 0008).
-                        val drape = groundDrapeFor(sceneGeometry.geometry)
-                        val cellsPerSide = geometryCellsPerSideFor(sceneGeometry.geometry, drape)
-                        val grid = when (camera) {
-                            is ResolvedMercatorCamera ->
-                                geometryGrid(sceneGeometry.geometry, camera, cellsPerSide, drape)
-
-                            is ResolvedGlobeCamera ->
-                                geometryGrid(sceneGeometry.geometry, camera, cellsPerSide, drape)
-                        }.requireResolvedAtDrawTime()
-                        drawGeometry(
-                            binding = binding,
-                            pipeline = sceneGeometry.pipeline,
-                            grid = grid,
-                            modelViewProjection = checkNotNull(geometryViewProjection),
-                            resolutionWidthPixels = scene.outputPixelSize.width.toFloat(),
-                            resolutionHeightPixels = scene.outputPixelSize.height.toFloat(),
-                            boundsWestSouthEastNorthDegrees = sceneGeometry.geometry.boundsWestSouthEastNorth(),
-                            frameIndex = scene.frameIndex,
-                            consumerUniforms = sceneGeometry.consumerUniforms,
-                            consumerTextures = sceneGeometry.consumerTextures,
-                            emissionPass = 0,
-                        )
+                        val gpuDrape = gpuDrapes[reference.index]
+                        val grid = if (gpuDrape == null) {
+                            val drape = groundDrapeFor(sceneGeometry.geometry)
+                            val cellsPerSide = geometryCellsPerSideFor(sceneGeometry.geometry, drape)
+                            when (camera) {
+                                is ResolvedMercatorCamera ->
+                                    geometryGrid(sceneGeometry.geometry, camera, cellsPerSide, drape)
+                                is ResolvedGlobeCamera ->
+                                    geometryGrid(sceneGeometry.geometry, camera, cellsPerSide, drape)
+                            }.requireResolvedAtDrawTime()
+                        } else null
+                        val drawsSomething = gpuDrape?.parts?.isNotEmpty() ?: checkNotNull(grid).triangleIndices.isNotEmpty()
+                        fun drawInstance(drawBinding: GlBinding, emissionPass: Int, replay: EmitterConsumerValues? = null) {
+                            val uniforms = if (replay == null) sceneGeometry.consumerUniforms else emptyMap()
+                            val textures = if (replay == null) sceneGeometry.consumerTextures else emptyMap()
+                            if (gpuDrape != null) {
+                                drawDrapedGeometry(
+                                    binding = drawBinding,
+                                    pipeline = sceneGeometry.pipeline,
+                                    draped = gpuDrape,
+                                    modelViewProjection = checkNotNull(geometryViewProjection),
+                                    resolutionWidthPixels = scene.outputPixelSize.width.toFloat(),
+                                    resolutionHeightPixels = scene.outputPixelSize.height.toFloat(),
+                                    boundsWestSouthEastNorthDegrees = sceneGeometry.geometry.boundsWestSouthEastNorth(),
+                                    frameIndex = scene.frameIndex,
+                                    consumerUniforms = uniforms,
+                                    consumerTextures = textures,
+                                    emissionPass = emissionPass,
+                                    consumerReplay = replay,
+                                )
+                            } else {
+                                drawGeometry(
+                                    binding = drawBinding,
+                                    pipeline = sceneGeometry.pipeline,
+                                    grid = checkNotNull(grid),
+                                    modelViewProjection = checkNotNull(geometryViewProjection),
+                                    resolutionWidthPixels = scene.outputPixelSize.width.toFloat(),
+                                    resolutionHeightPixels = scene.outputPixelSize.height.toFloat(),
+                                    boundsWestSouthEastNorthDegrees = sceneGeometry.geometry.boundsWestSouthEastNorth(),
+                                    frameIndex = scene.frameIndex,
+                                    consumerUniforms = uniforms,
+                                    consumerTextures = textures,
+                                    emissionPass = emissionPass,
+                                    consumerReplay = replay,
+                                )
+                            }
+                        }
+                        drawInstance(binding, emissionPass = 0)
                         if (consumerHistory != null) {
-                            if (grid.triangleIndices.isNotEmpty()) {
+                            if (drawsSomething) {
                                 consumerHistory.record(sceneGeometry.pipeline, sceneGeometry.consumerTextures)
                             }
                             if (sceneGeometry.geometry.emissive) {
-                                val viewProjection = checkNotNull(geometryViewProjection)
                                 consumerHistory.snapshotEmitter(
                                     program = sceneGeometry.pipeline,
                                     bloomReach = sceneGeometry.geometry.bloomReach,
-                                    drawsSomething = grid.triangleIndices.isNotEmpty(),
+                                    drawsSomething = drawsSomething,
                                 ) { redrawBinding, values ->
-                                    drawGeometry(
-                                        binding = redrawBinding,
-                                        pipeline = sceneGeometry.pipeline,
-                                        grid = grid,
-                                        modelViewProjection = viewProjection,
-                                        resolutionWidthPixels = scene.outputPixelSize.width.toFloat(),
-                                        resolutionHeightPixels = scene.outputPixelSize.height.toFloat(),
-                                        boundsWestSouthEastNorthDegrees =
-                                            sceneGeometry.geometry.boundsWestSouthEastNorth(),
-                                        frameIndex = scene.frameIndex,
-                                        emissionPass = 1,
-                                        consumerReplay = values,
-                                    )
+                                    drawInstance(redrawBinding, emissionPass = 1, replay = values)
                                     endGeometryEmissionPass(redrawBinding, sceneGeometry.pipeline)
                                 }
                             }
@@ -1570,6 +1585,54 @@ internal class SceneContent(
                 cellsPerTileSide = frameGroundCells,
             )
         }
+    }
+
+    /** Ground tiles already carry camera culling, DEM ownership and the frame's selected LOD. */
+    private fun drapeGeometries(binding: GlBinding): Map<Int, DrapedGeometry> {
+        val cache = geometryDrapeCache ?: return emptyMap()
+        cache.beginFrame()
+        if (forceCpuGeometryDrape || groundSurface == null || scene.groundTiles.isEmpty()) return emptyMap()
+        val lod = scene.groundTiles.first().instance.lod
+        if (scene.groundTiles.any { it.instance.lod != lod }) return emptyMap()
+        val terrain = scene.terrain ?: return emptyMap()
+        val program = cache.program(globe = camera is ResolvedGlobeCamera) ?: return emptyMap()
+        val dem = GroundDemUniforms(
+            decode = terrain.decode,
+            interiorSizePx = terrain.interiorSizePx,
+            exaggeration = terrain.exaggeration.toFiniteFloat(),
+            floorMetres = terrain.floorMetres?.toFiniteFloat() ?: NO_GROUND_FLOOR_METRES,
+        )
+        val draped = HashMap<Int, DrapedGeometry>()
+        binding.enable(GL_RASTERIZER_DISCARD)
+        try {
+            scene.geometries.forEachIndexed { index, item ->
+                if (groundDrapeFor(item.geometry) != null) {
+                    drapeGeometry(
+                        binding = binding,
+                        cache = cache,
+                        program = program,
+                        camera = camera,
+                        geometry = item.geometry,
+                        tiles = scene.groundTiles,
+                        cellsPerTileSide = frameGroundCells,
+                        dem = dem,
+                        tileDem = { tile -> tile.elevation?.let { groundTileDemOf(it, tile.instance.lod) } },
+                    )?.let { draped[index] = it }
+                }
+            }
+        } finally {
+            binding.disable(GL_RASTERIZER_DISCARD)
+            // Feedback must be unbound before its output becomes a vertex source. All texture binds
+            // went through the same capturing binding as the ground's, so consumer-unit replay sees
+            // the DEM on unit 1 too. Restore the ground phase's active-unit handoff.
+            binding.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0)
+            binding.bindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, 0)
+            binding.bindVertexArray(0)
+            binding.bindBuffer(GL_ARRAY_BUFFER, 0)
+            binding.useProgram(0)
+            binding.activeTexture(GL_TEXTURE0)
+        }
+        return draped
     }
 
     private fun groundDrapeFor(geometry: Geometry): GroundDrape? {
