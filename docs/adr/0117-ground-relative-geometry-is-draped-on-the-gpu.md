@@ -76,10 +76,19 @@ feedback-varying seam. As with the ground's own grids, the renderer directly own
 buffers. Close deletes meshes, outputs, the input VAO and programs; declared context loss forgets their
 names without issuing deletes, then allows recreation in the replacement context.
 
+## Mixed LODs
+
+A pitched Mercator frame's ground mixes LODs, near tiles finer than far ones; it is the usual frame in
+an app. The ground draws every tile at the frame's one cells-per-side whatever its LOD, and a part is
+keyed, lifted and DEM-sampled with its own tile's LOD, so each part lies on exactly its own tile's
+ground and the drape takes such a frame like any other. (The first cut declined mixed LODs. Every
+pitched terrain frame then fell to the CPU, and Geoanimator's terrain readbacks showed it: a region's
+border still broke over the hill.)
+
 ## Fallback
 
 The existing CPU `geometryGrid` drape branches remain. They run when no drape surface/ground set
-exists, when the tile set has mixed LODs, when a part exceeds unsigned-short indexing or cannot enter
+exists, when a part exceeds unsigned-short indexing or cannot enter
 the bounded cache, when the optional drape program fails to compile or link, or when it fails its
 self-check. Refusal emits the existing failure diagnostic once and keeps that projection on the CPU
 until context loss; it never fails the terrain frame (ADR 0041). `RenGRenderer.useGpuGeometryDrape` is
@@ -150,6 +159,10 @@ path each driver takes (GPU everywhere, in `MacosGlConformanceTest` and
 `AndroidGlConformanceTest.theGeometryDrapeReadbackSuitePassesOnARealEsContext`), that a fallback frame
 is the CPU drape pixel for pixel, and, where a driver's trig moves the globe ground so the CPU is no
 reference (`cpuIsTheReference`), only that the capture ran; the numbers are still printed.
+
+A pitched case (60 degrees, five ground LODs, 17 parts) asserts the mixed ground drapes on the GPU and
+that no column loses both edges of a thin outline across the ridge. The CPU is no reference there: on
+Apple hardware it loses both edges in 532 of 736 columns, where the GPU keeps one or more in all 736.
 
 The existing terrain-frame, ground-anchor, geometry-subdivision and globe-frame gates remain unchanged
 and must pass. A failure requires classifying an implementation defect, a CPU-error expectation, or an

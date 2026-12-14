@@ -415,6 +415,9 @@ internal class RenGRenderer(
     /** Whether this context's [globe] drape program was refused and that projection drapes on the CPU. */
     internal fun geometryDrapeRefused(globe: Boolean): Boolean = geometryDrapeCache.refused(globe)
 
+    /** How many LODs the last drawn frame's ground spanned when it reached the GPU drape. For tests. */
+    internal val geometryDrapeGroundLodsLastFrame: Int get() = geometryDrapeCache.groundLodsThisFrame
+
     /** How many parts the last drawn frame draped on the GPU; zero when it draped on the CPU. For tests. */
     internal val geometryDrapePartsLastFrame: Int get() = geometryDrapeCache.partsThisFrame
 

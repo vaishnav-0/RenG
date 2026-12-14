@@ -1592,8 +1592,10 @@ internal class SceneContent(
         val cache = geometryDrapeCache ?: return emptyMap()
         cache.beginFrame()
         if (forceCpuGeometryDrape || groundSurface == null || scene.groundTiles.isEmpty()) return emptyMap()
-        val lod = scene.groundTiles.first().instance.lod
-        if (scene.groundTiles.any { it.instance.lod != lod }) return emptyMap()
+        // A pitched Mercator frame's ground mixes LODs, near tiles finer than far ones. The ground draws
+        // each tile at the frame's one cells-per-side whatever its LOD, and each part here is keyed,
+        // lifted and DEM-sampled with its own tile's LOD, so a part lies on exactly its tile's ground.
+        cache.groundLodsThisFrame = scene.groundTiles.map { it.instance.lod }.distinct().size
         val terrain = scene.terrain ?: return emptyMap()
         val program = cache.program(globe = camera is ResolvedGlobeCamera) ?: return emptyMap()
         val dem = GroundDemUniforms(

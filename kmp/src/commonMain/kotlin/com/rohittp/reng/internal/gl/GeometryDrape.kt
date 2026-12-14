@@ -246,6 +246,7 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
     fun beginFrame() {
         pinned.clear()
         nextOutput = 0
+        groundLodsThisFrame = 0
     }
 
     /** Failure is reported once by the renderer; that projection then remains on its CPU path. */
@@ -318,6 +319,9 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
 
     /** Whether this context refused the [globe] drape program, at link or at its self-check. For tests. */
     internal fun refused(globe: Boolean): Boolean = globe in refusedPrograms
+
+    /** How many LODs the current frame's ground tiles span, set when the frame reaches the GPU drape. For tests. */
+    internal var groundLodsThisFrame: Int = 0
 
     /** How many parts the current frame draped on the GPU; zero when it draped on the CPU. For tests. */
     internal val partsThisFrame: Int get() = pinned.size

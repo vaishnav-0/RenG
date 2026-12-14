@@ -166,6 +166,47 @@ internal fun runGeometryDrapeReadbackSuite(
                 }
             }
         }
+        // A pitched frame's ground mixes LODs (near tiles finer than far ones), the usual case in an
+        // app; the drape must take it on the GPU, each part on its own tile's ground.
+        case("MERCATOR pitched, mixed LODs") {
+            val pitched = Camera(
+                latitude = DRAPE_CAMERA.latitude, unwrappedLongitude = DRAPE_CAMERA.unwrappedLongitude,
+                zoom = DRAPE_CAMERA.zoom, bearing = DRAPE_CAMERA.bearing, pitch = DRAPE_PITCHED_DEGREES,
+            )
+            val cpu = render(mode = ProjectionMode.MERCATOR, gpu = false, camera = pitched)
+            val gpu = render(mode = ProjectionMode.MERCATOR, gpu = true, camera = pitched)
+            val lods = renderer.geometryDrapeGroundLodsLastFrame
+            val parts = renderer.geometryDrapePartsLastFrame
+            val flat = render(mode = ProjectionMode.MERCATOR, gpu = true, flat = true, camera = pitched)
+            val difference = cpu.indices.count { cpu[it] != gpu[it] }
+            val cpuOnly = cpu.indices.count { cpu[it] && !gpu[it] }
+            fun runsPerColumn(mask: BooleanArray): Map<Int, Int> = (16 until DRAPE_PIXELS - 16).map { column ->
+                var runs = 0
+                var previous = false
+                for (row in 0 until DRAPE_PIXELS) {
+                    val ink = mask[row * DRAPE_PIXELS + column]
+                    if (ink && !previous) runs += 1
+                    previous = ink
+                }
+                runs
+            }.groupingBy { it }.eachCount()
+            val gpuOutline = runsPerColumn(render(mode = ProjectionMode.MERCATOR, gpu = true, outline = true, camera = pitched))
+            val cpuOutline = runsPerColumn(render(mode = ProjectionMode.MERCATOR, gpu = false, outline = true, camera = pitched))
+            println("RenG geometry drape readback: pitched outline runs per column GPU=$gpuOutline CPU=$cpuOutline")
+            measurements += "pitched outline runs per column GPU=$gpuOutline CPU=$cpuOutline"
+            val flatOnly = cpu.indices.count { flat[it] && !gpu[it] }
+            val measurement = "$dialect MERCATOR pitched $DRAPE_PITCHED_DEGREES deg: ground LODs=$lods parts=$parts " +
+                "GPU/CPU=$difference/$DRAPE_PIXEL_COUNT, CPU-only=$cpuOnly flat-only=$flatOnly, " +
+                "painted CPU=${cpu.count { it }} GPU=${gpu.count { it }} flat=${flat.count { it }}"
+            measurements += measurement
+            println("RenG geometry drape readback: $measurement")
+            assertTrue(lods > 1, "the fixture must reach a mixed-LOD ground; $measurement")
+            assertTrue(parts > 0, "a mixed-LOD ground drapes on the GPU; $measurement")
+            // The CPU drape is no reference at this pitch: it loses both outline edges in most columns
+            // (532 of 736 on Apple hardware), sunk under the ground it should ride. A ridge may hide one
+            // edge behind it or split one into runs, but nothing on the ground may lose both.
+            assertEquals(null, gpuOutline[0], "every column keeps an outline edge on the GPU drape; GPU=$gpuOutline")
+        }
         // The real consumer uses aTexCoord for the outline, so the two-run check also exercises the
         // vec3/vec2 feedback layout at its 20-byte stride rather than position capture alone.
         assertEquals(GL_NO_ERROR, binding.getError(), "feedback and consumer draws must leave no GL error")
@@ -314,6 +355,8 @@ private fun drapeReadbackGeometry(outline: Boolean): Geometry {
 private const val DRAPE_PIXELS: Int = TERRAIN_FRAME_READBACK_PIXELS
 private const val DRAPE_PIXEL_COUNT: Int = DRAPE_PIXELS * DRAPE_PIXELS
 private const val DRAPE_DIFFERENCE_BUDGET: Int = DRAPE_PIXEL_COUNT * 3 / 100
+private const val DRAPE_PITCHED_DEGREES: Double = 60.0
+
 private val DRAPE_CAMERA: Camera = Camera(
     latitude = 45.4755, unwrappedLongitude = 8.6792, zoom = 13.0, bearing = 0.0, pitch = 0.0,
 )
