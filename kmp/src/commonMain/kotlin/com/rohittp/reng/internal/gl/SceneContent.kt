@@ -627,6 +627,9 @@ internal class SceneContent(
     private val groundSurface: GroundSurface? = scene.terrain?.surface
         ?.takeIf { scene.groundTiles.isNotEmpty() && !it.isEmpty }
 
+    override var drainedOwnError: Int = GL_NO_ERROR
+        private set
+
     override fun draw(binding: GlBinding) {
         // ADR 0068, and it is deliberately the first thing here -- ahead of the emptiness check
         // below as well as ahead of the ground. A frame carrying nothing but a backdrop is a frame
@@ -1592,12 +1595,19 @@ internal class SceneContent(
         val cache = geometryDrapeCache ?: return emptyMap()
         cache.beginFrame()
         if (forceCpuGeometryDrape || groundSurface == null || scene.groundTiles.isEmpty()) return emptyMap()
+        val terrain = scene.terrain ?: return emptyMap()
+        val program = cache.program(globe = camera is ResolvedGlobeCamera) ?: return emptyMap()
+        // The feedback pass is judged by the flags it raises, so the queue must hold none of the
+        // frame's earlier steps; one that does is kept for drawFrame, and this frame drapes on the CPU.
+        val earlier = GlErrorQueue.firstOwnError(binding)
+        if (earlier != GL_NO_ERROR) {
+            drainedOwnError = earlier
+            return emptyMap()
+        }
         // A pitched Mercator frame's ground mixes LODs, near tiles finer than far ones. The ground draws
         // each tile at the frame's one cells-per-side whatever its LOD, and each part here is keyed,
         // lifted and DEM-sampled with its own tile's LOD, so a part lies on exactly its tile's ground.
         cache.groundLodsThisFrame = scene.groundTiles.map { it.instance.lod }.distinct().size
-        val terrain = scene.terrain ?: return emptyMap()
-        val program = cache.program(globe = camera is ResolvedGlobeCamera) ?: return emptyMap()
         val dem = GroundDemUniforms(
             decode = terrain.decode,
             interiorSizePx = terrain.interiorSizePx,
@@ -1633,6 +1643,13 @@ internal class SceneContent(
             binding.bindBuffer(GL_ARRAY_BUFFER, 0)
             binding.useProgram(0)
             binding.activeTexture(GL_TEXTURE0)
+        }
+        // ADR 0117: the drape is optional and never fails the terrain frame. A flag from the feedback
+        // pass (GL_OUT_OF_MEMORY growing an output buffer, say) drops this frame's captures, and every
+        // geometry draws on its CPU drape instead.
+        if (GlErrorQueue.firstOwnError(binding) != GL_NO_ERROR) {
+            cache.abandonFrame()
+            return emptyMap()
         }
         return draped
     }

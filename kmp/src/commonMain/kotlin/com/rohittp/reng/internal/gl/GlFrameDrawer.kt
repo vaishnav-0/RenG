@@ -6,6 +6,12 @@ import com.rohittp.reng.internal.failure.FailureDescriptor
 
 internal fun interface GlFrameContent {
     fun draw(binding: GlBinding)
+
+    /**
+     * A flag of RenG's own that [draw] had to drain to judge a step of its own (the geometry drape's
+     * feedback pass), so [drawFrame] still reports it: `glGetError` cannot push a flag back.
+     */
+    val drainedOwnError: Int get() = GL_NO_ERROR
 }
 
 /** Cycle D draws no frame content of its own; Cycle E replaces this with the real scene draw. */
@@ -105,7 +111,7 @@ internal fun drawFrame(
         binding.bindVertexArray(composite.vertexArray)
         binding.drawArrays(GL_TRIANGLE_STRIP, 0, 4)
 
-        if (GlErrorQueue.firstOwnError(binding) == GL_NO_ERROR) {
+        if (GlErrorQueue.firstOwnError(binding) == GL_NO_ERROR && content.drainedOwnError == GL_NO_ERROR) {
             null
         } else {
             glOperationFailure(PipelineStage.DRAW, resourceKey = null)

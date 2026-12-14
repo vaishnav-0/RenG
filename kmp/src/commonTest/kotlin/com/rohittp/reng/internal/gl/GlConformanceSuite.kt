@@ -841,7 +841,32 @@ private fun assertTransformFeedbackDrawAndRestore(binding: GlBinding, profile: R
     }
     assertEquals(before, captureGlState(binding, profile), "transform feedback must leave the Restore Set unchanged")
     assertEquals(GL_NO_ERROR, GlErrorQueue.firstOwnError(binding), "transform-feedback state restore")
+
+    // A host's glBindBufferRange at slot 0 comes back as the same range, not as the whole buffer.
+    val hostBuffer = IntArray(1)
+    binding.genBuffers(1, hostBuffer)
+    try {
+        binding.bindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, hostBuffer[0])
+        binding.bufferData(GL_TRANSFORM_FEEDBACK_BUFFER, HOST_FEEDBACK_BUFFER_BYTES, null, GL_DYNAMIC_DRAW)
+        binding.bindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, 0)
+        binding.bindBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, hostBuffer[0], HOST_RANGE_OFFSET, HOST_RANGE_SIZE)
+        withCapturedGlState(binding, profile) { gl ->
+            gl.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0)
+        }
+        fun indexed(pname: Int): Int = IntArray(1).also { binding.getIntegeri_v(pname, 0, it) }.single()
+        assertEquals(hostBuffer[0], indexed(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING), "the host's buffer is back at slot 0")
+        assertEquals(HOST_RANGE_OFFSET, indexed(GL_TRANSFORM_FEEDBACK_BUFFER_START), "with the host's range start")
+        assertEquals(HOST_RANGE_SIZE, indexed(GL_TRANSFORM_FEEDBACK_BUFFER_SIZE), "and the host's range size")
+    } finally {
+        binding.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0)
+        binding.deleteBuffers(1, hostBuffer)
+    }
+    assertEquals(GL_NO_ERROR, GlErrorQueue.firstOwnError(binding), "host feedback range restore")
 }
+
+private const val HOST_FEEDBACK_BUFFER_BYTES: Int = 1024
+private const val HOST_RANGE_OFFSET: Int = 256
+private const val HOST_RANGE_SIZE: Int = 128
 
 private fun assertLifecycleUnderARealContext(
     binding: GlBinding,

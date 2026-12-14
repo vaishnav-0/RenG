@@ -85,6 +85,10 @@ ground and the drape takes such a frame like any other. (The first cut declined 
 pitched terrain frame then fell to the CPU, and Geoanimator's terrain readbacks showed it: a region's
 border still broke over the hill.)
 
+At a boundary between LODs, a coarse tile's edge is straight between its own nodes, while the finer
+neighbour's nodes along it sample its own DEM, so a filled region can show a hairline step there. The
+ground has the same T-junctions and no skirts, so the drape matches the ground it lies on.
+
 ## Fallback
 
 The existing CPU `geometryGrid` drape branches remain. They run when no drape surface/ground set
@@ -94,6 +98,15 @@ self-check. Refusal emits the existing failure diagnostic once and keeps that pr
 until context loss; it never fails the terrain frame (ADR 0041). `RenGRenderer.useGpuGeometryDrape` is
 an internal default-on switch for reference tests. An altitude that cannot be passed as a finite Float
 also falls back.
+
+### A failing feedback pass
+
+The drape never fails the terrain frame. Its phase first drains the frame's own GL flags; one from an
+earlier step is kept for `drawFrame` to report as before (`GlFrameContent.drainedOwnError`, since a flag
+cannot be pushed back), and that frame drapes on the CPU. A flag raised by the feedback pass itself, such
+as `GL_OUT_OF_MEMORY` growing an output buffer, drops the frame's captures, so every geometry draws on its
+CPU drape. The next frame tries the GPU again; the program is not refused. A suite case injects that
+error and checks the frame draws, matches the CPU drape, and the next frame is back on the GPU.
 
 ### The self-check
 
@@ -112,6 +125,11 @@ double-precision expectations: the unit sphere at two far-apart tiles for the gl
 quad for Mercator. Texture coordinates must pass through bit-exact. A capture that is missing,
 misplaced, mispacked or non-finite refuses the program; a Mercator error above 1e-3 pixels refuses it.
 
+The self-check runs without a DEM (`hasDem = 0`), so it checks the capture, the projection and the
+UV pass-through but not DEM sampling, the Mercator `cosh` rise or the 4 m lift; a driver that gets those
+wrong would pass it. The readback suites cover them on the drivers measured. A constant-DEM variant would
+need its own DEM texture and decode uniforms, and was left out.
+
 The globe error is measured and kept, but never judged. The ground globe shader
 (`GlobeGroundPipeline`) evaluates the same `exp`/`sin`/`cos` at the same lattice nodes, so on a driver
 with coarse trig the ground itself moves by `error x radius`, and the GPU drape moves with it. The exact
@@ -129,6 +147,12 @@ The phone shows the point. At zoom 13 the GPU drape paints 100% of the viewport,
 while the exact CPU drape paints 49%, the rest being under the shifted ground. Geoanimator draws the
 globe only below zoom 6 (radius < 5,215 px), where the Mali shift is 0.06 px, so in the app the
 distinction is invisible there either way.
+
+### Host state
+
+The Restore Set now restores a host's range at transform-feedback slot 0 (`GL_TRANSFORM_FEEDBACK_BUFFER_START`
+and `_SIZE`) with `glBindBufferRange`, not the whole buffer, because hosts such as Skia share the context.
+It still assumes the host has no transform feedback active or paused across a RenG call.
 
 ## Tested
 

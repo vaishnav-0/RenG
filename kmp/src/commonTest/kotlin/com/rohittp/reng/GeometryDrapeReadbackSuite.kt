@@ -166,6 +166,20 @@ internal fun runGeometryDrapeReadbackSuite(
                 }
             }
         }
+        // ADR 0117: the drape never fails the terrain frame. A GL error from its feedback pass drops
+        // that frame's captures, the frame draws (it must not throw) on the CPU drape, and the next
+        // frame drapes on the GPU again.
+        case("MERCATOR feedback error falls back for one frame") {
+            val cpu = render(mode = ProjectionMode.MERCATOR, gpu = false)
+            val abandonedBefore = renderer.geometryDrapeAbandonedFrames
+            observed.failNextFeedback = true
+            val failed = render(mode = ProjectionMode.MERCATOR, gpu = true)
+            assertEquals(abandonedBefore + 1, renderer.geometryDrapeAbandonedFrames, "the error must be seen")
+            assertEquals(0, renderer.geometryDrapePartsLastFrame, "the failed frame drapes nothing on the GPU")
+            assertEquals(0, cpu.indices.count { cpu[it] != failed[it] }, "the failed frame is the CPU drape")
+            render(mode = ProjectionMode.MERCATOR, gpu = true)
+            assertTrue(renderer.geometryDrapePartsLastFrame > 0, "the next frame drapes on the GPU again")
+        }
         // A pitched frame's ground mixes LODs (near tiles finer than far ones), the usual case in an
         // app; the drape must take it on the GPU, each part on its own tile's ground.
         case("MERCATOR pitched, mixed LODs") {
@@ -298,6 +312,25 @@ private class DrapeReadbackBinding(private val delegate: GlBinding) : GlBinding 
     override fun beginTransformFeedback(primitiveMode: Int) {
         captures += 1
         delegate.beginTransformFeedback(primitiveMode)
+    }
+
+    /** Set to make the next feedback pass report `GL_OUT_OF_MEMORY`, as a driver short of memory would. */
+    var failNextFeedback: Boolean = false
+    private var injectedError: Int = GL_NO_ERROR
+    override fun endTransformFeedback() {
+        delegate.endTransformFeedback()
+        if (failNextFeedback) {
+            failNextFeedback = false
+            injectedError = GL_OUT_OF_MEMORY
+        }
+    }
+    override fun getError(): Int {
+        val injected = injectedError
+        if (injected != GL_NO_ERROR) {
+            injectedError = GL_NO_ERROR
+            return injected
+        }
+        return delegate.getError()
     }
 }
 

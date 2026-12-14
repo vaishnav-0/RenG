@@ -44,6 +44,13 @@ internal data class GlStateSnapshot(
     val indexedUniformBuffer: Int,
     val transformFeedbackBuffer: Int,
     val indexedTransformFeedbackBuffer: Int,
+    /**
+     * The range a host bound at transform-feedback slot 0 with `glBindBufferRange`; a size of zero
+     * means the whole buffer (`glBindBufferBase`, or nothing bound). Read through `glGetIntegeri_v`,
+     * which narrows the 64-bit values; a host range past 2 GiB is not one RenG can restore exactly.
+     */
+    val indexedTransformFeedbackStart: Int,
+    val indexedTransformFeedbackSize: Int,
     val rasterizerDiscardEnabled: Boolean,
     val blendEnabled: Boolean,
     val blendSourceRgb: Int,
@@ -124,6 +131,8 @@ internal fun captureGlState(
         indexedUniformBuffer = binding.integeri(GL_UNIFORM_BUFFER_BINDING, RENG_JOINT_UNIFORM_BINDING_POINT),
         transformFeedbackBuffer = binding.integer(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING),
         indexedTransformFeedbackBuffer = binding.integeri(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, 0),
+        indexedTransformFeedbackStart = binding.integeri(GL_TRANSFORM_FEEDBACK_BUFFER_START, 0),
+        indexedTransformFeedbackSize = binding.integeri(GL_TRANSFORM_FEEDBACK_BUFFER_SIZE, 0),
         rasterizerDiscardEnabled = binding.isEnabled(GL_RASTERIZER_DISCARD),
         blendEnabled = binding.isEnabled(GL_BLEND),
         blendSourceRgb = binding.integer(GL_BLEND_SRC_RGB),
@@ -214,7 +223,16 @@ internal fun restoreGlState(binding: GlBinding, snapshot: GlStateSnapshot) {
     binding.bindBuffer(GL_PIXEL_UNPACK_BUFFER, snapshot.pixelUnpackBuffer)
     binding.bindBufferBase(GL_UNIFORM_BUFFER, RENG_JOINT_UNIFORM_BINDING_POINT, snapshot.indexedUniformBuffer)
     binding.bindBuffer(GL_UNIFORM_BUFFER, snapshot.uniformBuffer)
-    binding.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, snapshot.indexedTransformFeedbackBuffer)
+    // A host's glBindBufferRange comes back as a range, not as the whole buffer (Skia and other hosts
+    // share this context).
+    if (snapshot.indexedTransformFeedbackBuffer != 0 && snapshot.indexedTransformFeedbackSize > 0) {
+        binding.bindBufferRange(
+            GL_TRANSFORM_FEEDBACK_BUFFER, 0, snapshot.indexedTransformFeedbackBuffer,
+            snapshot.indexedTransformFeedbackStart, snapshot.indexedTransformFeedbackSize,
+        )
+    } else {
+        binding.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, snapshot.indexedTransformFeedbackBuffer)
+    }
     binding.bindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, snapshot.transformFeedbackBuffer)
     binding.setEnabled(GL_RASTERIZER_DISCARD, snapshot.rasterizerDiscardEnabled)
 

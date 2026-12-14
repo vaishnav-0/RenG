@@ -418,6 +418,9 @@ internal class RenGRenderer(
     /** How many LODs the last drawn frame's ground spanned when it reached the GPU drape. For tests. */
     internal val geometryDrapeGroundLodsLastFrame: Int get() = geometryDrapeCache.groundLodsThisFrame
 
+    /** Frames whose drape feedback pass raised a GL error and drew on the CPU drape. For tests. */
+    internal val geometryDrapeAbandonedFrames: Long get() = geometryDrapeCache.abandonedFrames
+
     /** How many parts the last drawn frame draped on the GPU; zero when it draped on the CPU. For tests. */
     internal val geometryDrapePartsLastFrame: Int get() = geometryDrapeCache.partsThisFrame
 
