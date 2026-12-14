@@ -95,6 +95,8 @@ internal fun runGlConformanceSuite(
     checks += "model-shader-variants"
     assertOffscreenCompositeAndRestore(binding, profile)
     checks += "offscreen-composite"
+    assertTransformFeedbackDrawAndRestore(binding, profile)
+    checks += "transform-feedback"
     assertLifecycleUnderARealContext(binding, probe, profile)
     checks += "lifecycle"
     assertEtc2DecodesAsTheDriverDoes(binding, profile)
@@ -125,7 +127,7 @@ private fun assertContextAdoption(
 }
 
 private fun assertEntryPointInventory(binding: GlBinding) {
-    assertEquals(93, GlEntryPoint.entries.size)
+    assertEquals(97, GlEntryPoint.entries.size)
     assertTrue(binding.getString(GL_VENDOR)?.isNotBlank() == true)
 
     val names = IntArray(1)
@@ -670,6 +672,175 @@ private fun assertOffscreenCompositeAndRestore(binding: GlBinding, profile: Rend
     binding.deleteFramebuffers(1, intArrayOf(targetFramebuffer))
     binding.deleteTextures(1, intArrayOf(targetTexture))
     GlErrorQueue.drainOnEntry(binding)
+}
+
+private fun assertTransformFeedbackDrawAndRestore(binding: GlBinding, profile: RenderContextProfile) {
+    val before = captureGlState(binding, profile)
+    withCapturedGlState(binding, profile) { gl ->
+        val buffers = IntArray(2)
+        val vertexArrays = IntArray(2)
+        val texture = IntArray(1)
+        val framebuffer = IntArray(1)
+        val programs = mutableListOf<Int>()
+
+        fun feedbackBufferBinding(indexed: Boolean): Int {
+            val value = IntArray(1)
+            if (indexed) gl.getIntegeri_v(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, 0, value)
+            else gl.getIntegerv(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, value)
+            return value.single()
+        }
+
+        val fragmentSource = """
+            #version 300 es
+            precision mediump float;
+            layout(location = 0) out vec4 colour;
+            void main() { colour = vec4(1.0); }
+        """.trimIndent()
+
+        fun link(vertexSource: String, varyings: Array<String>? = null): Int {
+            val pair = ShaderPair(vertexSource = vertexSource, fragmentSource = fragmentSource)
+            var driverLog = ""
+            val result = compileShaderProgram(
+                binding = gl,
+                dialect = profile.dialect,
+                key = ResourceKeyDeriver().geometryProgram(pair).key,
+                vertexPlan = requireNotNull(scanShaderProfile(vertexSource)),
+                fragmentPlan = requireNotNull(scanShaderProfile(fragmentSource)),
+                transformFeedbackVaryings = varyings,
+            ) { step, log -> driverLog += "$step: $log\n" }
+            val program = (result as? GlProgramResult.Linked)?.program
+                ?: throw AssertionError("the transform-feedback conformance program must link: $result $driverLog")
+            programs += program
+            return program
+        }
+
+        try {
+            val feedbackProgram = link(
+                """
+                    #version 300 es
+                    layout(location = 0) in vec2 aIn;
+                    uniform float uOffsetX;
+                    out vec3 tfPosition;
+                    out vec2 tfUv;
+                    void main() {
+                        tfPosition = vec3(aIn * 0.75 + vec2(-0.5 + uOffsetX, -0.5), 0.0);
+                        tfUv = aIn;
+                        gl_Position = vec4(tfPosition, 1.0);
+                    }
+                """.trimIndent(),
+                arrayOf("tfPosition", "tfUv"),
+            )
+            val colourProgram = link(
+                """
+                    #version 300 es
+                    layout(location = 0) in vec3 aPosition;
+                    void main() { gl_Position = vec4(aPosition, 1.0); }
+                """.trimIndent(),
+            )
+            val offsetLocation = gl.getUniformLocation(feedbackProgram, "uOffsetX")
+            assertTrue(offsetLocation >= 0, "the feedback stage must expose the displacement uniform")
+
+            gl.genBuffers(2, buffers)
+            gl.genVertexArrays(2, vertexArrays)
+            gl.bindVertexArray(vertexArrays[0])
+            gl.bindBuffer(GL_ARRAY_BUFFER, buffers[0])
+            val input = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f)
+            val inputBytes = ByteArray(input.size * 4)
+            for (i in input.indices) {
+                val bits = input[i].toRawBits()
+                for (byte in 0 until 4) inputBytes[i * 4 + byte] = (bits ushr (byte * 8)).toByte()
+            }
+            gl.bufferData(GL_ARRAY_BUFFER, inputBytes.size, inputBytes, GL_STATIC_DRAW)
+            gl.enableVertexAttribArray(0)
+            gl.vertexAttribPointer(0, 2, GL_FLOAT, false, 2 * 4, 0)
+
+            gl.bindVertexArray(vertexArrays[1])
+            gl.bindBuffer(GL_ARRAY_BUFFER, buffers[1])
+            val outputSize = 3 * 5 * 4
+            gl.bufferData(GL_ARRAY_BUFFER, outputSize, ByteArray(outputSize), GL_DYNAMIC_DRAW)
+            gl.enableVertexAttribArray(0)
+            gl.vertexAttribPointer(0, 3, GL_FLOAT, false, 5 * 4, 0)
+            gl.bindBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, buffers[1], 0, outputSize)
+            assertEquals(buffers[1], feedbackBufferBinding(indexed = true))
+
+            gl.genTextures(1, texture)
+            gl.bindTexture(GL_TEXTURE_2D, texture[0])
+            gl.texStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, CONFORMANCE_SURFACE_PIXELS, CONFORMANCE_SURFACE_PIXELS)
+            gl.genFramebuffers(1, framebuffer)
+            gl.bindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer[0])
+            gl.framebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture[0], 0)
+            gl.drawBuffers(1, intArrayOf(GL_COLOR_ATTACHMENT0))
+            gl.bindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer[0])
+            gl.readBuffer(GL_COLOR_ATTACHMENT0)
+            assertEquals(GL_FRAMEBUFFER_COMPLETE, gl.checkFramebufferStatus(GL_DRAW_FRAMEBUFFER))
+            gl.viewport(0, 0, CONFORMANCE_SURFACE_PIXELS, CONFORMANCE_SURFACE_PIXELS)
+            gl.disable(GL_BLEND)
+            gl.disable(GL_DEPTH_TEST)
+            gl.disable(GL_CULL_FACE)
+            gl.disable(GL_SCISSOR_TEST)
+            gl.colorMask(true, true, true, true)
+            gl.pixelStorei(GL_PACK_ALIGNMENT, 1)
+
+            fun pixelAt(coordinate: Int): List<Int> {
+                val pixel = ByteArray(4)
+                gl.readPixels(coordinate, coordinate, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel)
+                return pixel.map { it.toInt() and 0xff }
+            }
+
+            for (offset in listOf(0f, 2f)) {
+                gl.disable(GL_RASTERIZER_DISCARD)
+                gl.clearColor(0f, 0f, 0f, 1f)
+                gl.clear(GL_COLOR_BUFFER_BIT)
+                gl.useProgram(feedbackProgram)
+                gl.uniform1f(offsetLocation, offset)
+                gl.bindVertexArray(vertexArrays[0])
+                gl.bindBuffer(GL_ARRAY_BUFFER, buffers[0])
+                gl.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, buffers[1])
+                gl.enable(GL_RASTERIZER_DISCARD)
+                gl.beginTransformFeedback(GL_POINTS)
+                try {
+                    gl.drawArrays(GL_POINTS, 0, 3)
+                } finally {
+                    gl.endTransformFeedback()
+                }
+                gl.disable(GL_RASTERIZER_DISCARD)
+                gl.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0)
+
+                gl.useProgram(colourProgram)
+                gl.bindVertexArray(vertexArrays[1])
+                gl.bindBuffer(GL_ARRAY_BUFFER, buffers[1])
+                gl.drawArrays(GL_TRIANGLES, 0, 3)
+                assertEquals(GL_NO_ERROR, GlErrorQueue.firstOwnError(gl), "feedback and drawing at x offset $offset")
+
+                // The unshifted triangle covers (21,21), far from its edges, but not (48,48).
+                // Two clip-space units move it a full viewport right, so the same inside claim fails.
+                val inside = if (offset == 0f) listOf(255, 255, 255, 255) else listOf(0, 0, 0, 255)
+                assertEquals(inside, pixelAt(CONFORMANCE_SURFACE_PIXELS / 3), "computed triangle at x offset $offset")
+                assertEquals(listOf(0, 0, 0, 255), pixelAt(CONFORMANCE_SURFACE_PIXELS * 3 / 4), "outside stays clear")
+            }
+        } finally {
+            gl.disable(GL_RASTERIZER_DISCARD)
+            gl.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0)
+            gl.bindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, 0)
+            gl.bindBuffer(GL_ARRAY_BUFFER, 0)
+            gl.bindVertexArray(0)
+            gl.useProgram(0)
+            gl.bindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
+            gl.bindFramebuffer(GL_READ_FRAMEBUFFER, 0)
+            gl.bindTexture(GL_TEXTURE_2D, 0)
+            gl.deleteVertexArrays(2, vertexArrays)
+            gl.deleteBuffers(2, buffers)
+            gl.deleteFramebuffers(1, framebuffer)
+            gl.deleteTextures(1, texture)
+            programs.forEach { gl.deleteProgram(it) }
+            assertEquals(false, gl.isEnabled(GL_RASTERIZER_DISCARD), "cleanup must disable rasterizer discard")
+            assertEquals(0, feedbackBufferBinding(indexed = false), "cleanup must unbind the generic buffer")
+            assertEquals(0, feedbackBufferBinding(indexed = true), "cleanup must unbind indexed slot 0")
+            assertEquals(GL_NO_ERROR, GlErrorQueue.firstOwnError(gl), "transform-feedback cleanup and readback")
+        }
+    }
+    assertEquals(before, captureGlState(binding, profile), "transform feedback must leave the Restore Set unchanged")
+    assertEquals(GL_NO_ERROR, GlErrorQueue.firstOwnError(binding), "transform-feedback state restore")
 }
 
 private fun assertLifecycleUnderARealContext(

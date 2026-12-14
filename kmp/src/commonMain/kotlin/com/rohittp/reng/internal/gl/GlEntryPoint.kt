@@ -107,4 +107,9 @@ internal enum class GlEntryPoint(internal val cName: String) {
     TEX_SUB_IMAGE_2D("glTexSubImage2D"),
     // ADR 0084's compressed stickers. Appended for the same ordinal stability.
     COMPRESSED_TEX_IMAGE_2D("glCompressedTexImage2D"),
+    // Appended so every existing Linux function-table ordinal remains stable.
+    TRANSFORM_FEEDBACK_VARYINGS("glTransformFeedbackVaryings"),
+    BEGIN_TRANSFORM_FEEDBACK("glBeginTransformFeedback"),
+    END_TRANSFORM_FEEDBACK("glEndTransformFeedback"),
+    BIND_BUFFER_RANGE("glBindBufferRange"),
 }

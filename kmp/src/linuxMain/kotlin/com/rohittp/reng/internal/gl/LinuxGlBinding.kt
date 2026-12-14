@@ -151,6 +151,15 @@ internal class LinuxGlBinding(table: List<COpaquePointer>) : GlBinding {
         table[GlEntryPoint.BIND_BUFFER.ordinal].reinterpret()
     private val bindBufferBaseFn: CPointer<CFunction<(UInt, UInt, UInt) -> Unit>> =
         table[GlEntryPoint.BIND_BUFFER_BASE.ordinal].reinterpret()
+    private val bindBufferRangeFn: CPointer<CFunction<(UInt, UInt, UInt, Long, Long) -> Unit>> =
+        table[GlEntryPoint.BIND_BUFFER_RANGE.ordinal].reinterpret()
+    private val transformFeedbackVaryingsFn: CPointer<CFunction<
+        (UInt, Int, CPointer<CPointerVar<ByteVar>>?, UInt) -> Unit>> =
+        table[GlEntryPoint.TRANSFORM_FEEDBACK_VARYINGS.ordinal].reinterpret()
+    private val beginTransformFeedbackFn: CPointer<CFunction<(UInt) -> Unit>> =
+        table[GlEntryPoint.BEGIN_TRANSFORM_FEEDBACK.ordinal].reinterpret()
+    private val endTransformFeedbackFn: CPointer<CFunction<() -> Unit>> =
+        table[GlEntryPoint.END_TRANSFORM_FEEDBACK.ordinal].reinterpret()
     private val bufferDataFn: CPointer<CFunction<(UInt, Long, COpaquePointer?, UInt) -> Unit>> =
         table[GlEntryPoint.BUFFER_DATA.ordinal].reinterpret()
     private val bufferSubDataFn: CPointer<CFunction<(UInt, Long, Long, COpaquePointer?) -> Unit>> =
@@ -458,6 +467,21 @@ internal class LinuxGlBinding(table: List<COpaquePointer>) : GlBinding {
 
     override fun bindBufferBase(target: Int, index: Int, buffer: Int) =
         bindBufferBaseFn(target.toUInt(), index.toUInt(), buffer.toUInt())
+
+    override fun bindBufferRange(target: Int, index: Int, buffer: Int, offset: Int, size: Int) =
+        bindBufferRangeFn(target.toUInt(), index.toUInt(), buffer.toUInt(), offset.toLong(), size.toLong())
+
+    override fun transformFeedbackVaryings(program: Int, varyings: Array<String>, bufferMode: Int) {
+        memScoped {
+            transformFeedbackVaryingsFn(
+                program.toUInt(), varyings.size, allocArrayOf(varyings.map { it.cstr.ptr }), bufferMode.toUInt(),
+            )
+        }
+    }
+
+    override fun beginTransformFeedback(primitiveMode: Int) = beginTransformFeedbackFn(primitiveMode.toUInt())
+
+    override fun endTransformFeedback() = endTransformFeedbackFn()
 
     override fun bufferData(target: Int, size: Int, data: ByteArray?, usage: Int) {
         if (data == null || data.isEmpty()) {

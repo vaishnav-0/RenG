@@ -26,7 +26,9 @@ internal class GlProgramCache {
     ): GlProgramResult {
         programs[key]?.let { return GlProgramResult.Linked(it) }
         val result = compileShaderProgram(
-            binding, dialect, key, vertexPlan, fragmentPlan, consumerAuthored, infoLogObserver,
+            binding, dialect, key, vertexPlan, fragmentPlan,
+            consumerAuthored = consumerAuthored,
+            infoLogObserver = infoLogObserver,
         )
         if (result is GlProgramResult.Linked) programs[key] = result.program
         return result

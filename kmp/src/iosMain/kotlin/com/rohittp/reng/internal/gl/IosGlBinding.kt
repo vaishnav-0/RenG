@@ -13,6 +13,7 @@ import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.UIntVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.allocArrayOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.get
@@ -26,8 +27,10 @@ import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import platform.gles3.glActiveTexture
 import platform.gles3.glAttachShader
+import platform.gles3.glBeginTransformFeedback
 import platform.gles3.glBindBuffer
 import platform.gles3.glBindBufferBase
+import platform.gles3.glBindBufferRange
 import platform.gles3.glBindFramebuffer
 import platform.gles3.glBindRenderbuffer
 import platform.gles3.glBindSampler
@@ -67,6 +70,7 @@ import platform.gles3.glDrawBuffers
 import platform.gles3.glDrawElements
 import platform.gles3.glEnable
 import platform.gles3.glEnableVertexAttribArray
+import platform.gles3.glEndTransformFeedback
 import platform.gles3.glFinish
 import platform.gles3.glFramebufferRenderbuffer
 import platform.gles3.glFramebufferTexture2D
@@ -106,6 +110,7 @@ import platform.gles3.glTexImage2D
 import platform.gles3.glTexSubImage2D
 import platform.gles3.glTexParameteri
 import platform.gles3.glTexStorage2D
+import platform.gles3.glTransformFeedbackVaryings
 import platform.gles3.glUniform1f
 import platform.gles3.glUniform1i
 import platform.gles3.glUniform1ui
@@ -351,6 +356,26 @@ internal object IosGlBinding : GlBinding {
 
     override fun bindBufferBase(target: Int, index: Int, buffer: Int) {
         glBindBufferBase(target.toUInt(), index.toUInt(), buffer.toUInt())
+    }
+
+    override fun bindBufferRange(target: Int, index: Int, buffer: Int, offset: Int, size: Int) {
+        glBindBufferRange(target.toUInt(), index.toUInt(), buffer.toUInt(), offset.toLong(), size.toLong())
+    }
+
+    override fun transformFeedbackVaryings(program: Int, varyings: Array<String>, bufferMode: Int) {
+        memScoped {
+            glTransformFeedbackVaryings(
+                program.toUInt(), varyings.size, allocArrayOf(varyings.map { it.cstr.ptr }), bufferMode.toUInt(),
+            )
+        }
+    }
+
+    override fun beginTransformFeedback(primitiveMode: Int) {
+        glBeginTransformFeedback(primitiveMode.toUInt())
+    }
+
+    override fun endTransformFeedback() {
+        glEndTransformFeedback()
     }
 
     override fun bufferData(target: Int, size: Int, data: ByteArray?, usage: Int) {

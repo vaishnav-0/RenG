@@ -72,12 +72,19 @@ internal interface GlBinding {
     fun bindBuffer(target: Int, buffer: Int)
 
     /**
-     * Binds [buffer] to the indexed binding point [index] of [target] (in RenG's case always
-     * `GL_UNIFORM_BUFFER`), for the joint-matrix uniform buffer skinning needs. Unlike [bindBuffer],
+     * Binds [buffer] to the indexed binding point [index] of [target], for uniform buffers or
+     * transform-feedback output. Unlike [bindBuffer],
      * this also writes an indexed binding the corrected Restore Set must save and restore — see
      * [GlStateSnapshot].
      */
     fun bindBufferBase(target: Int, index: Int, buffer: Int)
+
+    /**
+     * Binds [size] bytes of [buffer], starting at byte [offset], to the indexed binding point
+     * [index] of [target]. Like [bindBufferBase], this also writes the generic binding, so both
+     * bindings belong in [GlStateSnapshot].
+     */
+    fun bindBufferRange(target: Int, index: Int, buffer: Int, offset: Int, size: Int)
     fun bufferData(target: Int, size: Int, data: ByteArray?, usage: Int)
     fun bufferSubData(target: Int, offset: Int, size: Int, data: ByteArray)
     fun genVertexArrays(count: Int, out: IntArray)
@@ -98,6 +105,22 @@ internal interface GlBinding {
     fun createProgram(): Int
     fun deleteProgram(program: Int)
     fun attachShader(program: Int, shader: Int)
+
+    /**
+     * Selects the output [varyings] of [program] to capture with transform feedback, using
+     * [bufferMode] to choose their buffer layout. Must be called before [linkProgram].
+     */
+    fun transformFeedbackVaryings(program: Int, varyings: Array<String>, bufferMode: Int)
+
+    /**
+     * Starts capturing vertices of [primitiveMode] into the indexed transform-feedback buffers
+     * of the default transform-feedback object. Each begin must be paired with [endTransformFeedback].
+     */
+    fun beginTransformFeedback(primitiveMode: Int)
+
+    /** Ends the capture started by [beginTransformFeedback] before its output buffers are reused. */
+    fun endTransformFeedback()
+
     fun linkProgram(program: Int)
     fun getProgramiv(program: Int, pname: Int, out: IntArray)
     fun getProgramInfoLog(program: Int): String

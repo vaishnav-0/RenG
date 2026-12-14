@@ -230,6 +230,22 @@ internal object AndroidGlBinding : GlBinding {
         GLES30.glBindBufferBase(target, index, buffer)
     }
 
+    override fun bindBufferRange(target: Int, index: Int, buffer: Int, offset: Int, size: Int) {
+        GLES30.glBindBufferRange(target, index, buffer, offset, size)
+    }
+
+    override fun transformFeedbackVaryings(program: Int, varyings: Array<String>, bufferMode: Int) {
+        GLES30.glTransformFeedbackVaryings(program, varyings, bufferMode)
+    }
+
+    override fun beginTransformFeedback(primitiveMode: Int) {
+        GLES30.glBeginTransformFeedback(primitiveMode)
+    }
+
+    override fun endTransformFeedback() {
+        GLES30.glEndTransformFeedback()
+    }
+
     override fun bufferData(target: Int, size: Int, data: ByteArray?, usage: Int) {
         GLES30.glBufferData(target, size, data?.takeIf { it.isNotEmpty() }?.let(ByteBuffer::wrap), usage)
     }

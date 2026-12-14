@@ -100,7 +100,7 @@ class AndroidGlConformanceTest {
      * as a silent wrong answer somewhere later.
      */
     @Test fun everyRosterEntryPointResolvesOnThisDriver() {
-        assertEquals(93, GlEntryPoint.entries.size)
+        assertEquals(97, GlEntryPoint.entries.size)
         withCurrentContext { binding ->
             val adoption = adoptRenderContext(binding)
             val adopted = adoption as? RenderContextAdoption.Adopted
@@ -154,7 +154,7 @@ class AndroidGlConformanceTest {
                     "sl=${report.shadingLanguageVersionText} checks=${report.checks}",
             )
             assertEquals(ShaderDialect.GLES, report.dialect)
-            assertEquals(9, report.checks.size)
+            assertEquals(10, report.checks.size)
             assertTrue(report.shadingLanguageVersionText.startsWith("OpenGL ES GLSL ES"))
         } finally {
             fixture.destroy()

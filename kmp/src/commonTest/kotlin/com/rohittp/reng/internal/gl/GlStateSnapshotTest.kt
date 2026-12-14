@@ -80,6 +80,9 @@ class GlStateSnapshotTest {
         assertEquals(listOf(true, true, true, true), snapshot.colourWriteMask)
         assertEquals(listOf(0f, 0f, 0f, 0f), snapshot.colourClearValue)
         assertEquals(1f, snapshot.depthClearValue)
+        assertEquals(45, snapshot.transformFeedbackBuffer)
+        assertEquals(46, snapshot.indexedTransformFeedbackBuffer)
+        assertEquals(true, snapshot.rasterizerDiscardEnabled)
     }
 
     // The tests below assert directly against the fake's call log after restoreGlState runs,
@@ -104,6 +107,8 @@ class GlStateSnapshotTest {
         assertTrue(binding.log.contains("bindBuffer(0x88EC,42)"))
         assertTrue(binding.log.contains("bindBuffer(0x8A11,43)"))
         assertTrue(binding.log.contains("bindBufferBase(0x8A11,0,44)"))
+        assertTrue(binding.log.contains("bindBuffer(0x8C8E,45)"))
+        assertTrue(binding.log.contains("bindBufferBase(0x8C8E,0,46)"))
     }
 
     /**
@@ -119,6 +124,48 @@ class GlStateSnapshotTest {
             binding.bindBufferBase(GL_UNIFORM_BUFFER, 0, 5)
         }
         assertEquals(77, binding.indexedUniformBuffer[0], "a caller's own UBO binding must survive a RenG frame")
+    }
+
+    @Test fun theIndexedTransformFeedbackBufferBindingIsCapturedAndRestored() {
+        val binding = RecordingGlBinding().apply {
+            indexedUniformBuffer[0] = 66
+            indexedTransformFeedbackBuffer[0] = 77
+        }
+        withCapturedGlState(binding, esProfile()) {
+            binding.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 5)
+        }
+        assertEquals(77, binding.indexedTransformFeedbackBuffer[0])
+        assertEquals(66, binding.indexedUniformBuffer[0], "the two indexed targets must remain independent")
+        assertTrue(binding.log.contains("getIntegeri_v(0x8C8F,0)"))
+        assertTrue(binding.log.contains("bindBufferBase(0x8C8E,0,77)"))
+    }
+
+    @Test fun restoreWritesIndexedBufferBindingsBeforeTheirGenericBindings() {
+        val binding = populatedBinding()
+        val snapshot = captureGlState(binding, esProfile())
+        binding.log.clear()
+        restoreGlState(binding, snapshot)
+        for ((indexed, generic) in listOf(
+            "bindBufferBase(0x8A11,0,44)" to "bindBuffer(0x8A11,43)",
+            "bindBufferBase(0x8C8E,0,46)" to "bindBuffer(0x8C8E,45)",
+        )) {
+            val indexedWrite = binding.log.indexOf(indexed)
+            val genericWrite = binding.log.indexOf(generic)
+            assertTrue(indexedWrite >= 0, indexed)
+            assertTrue(genericWrite > indexedWrite, "the generic binding must be restored last: ${binding.log}")
+        }
+    }
+
+    @Test fun restoreWritesBackRasterizerDiscardWhenEnabledAndDisabled() {
+        for (enabled in listOf(true, false)) {
+            val binding = populatedBinding().apply { this.enabled[GL_RASTERIZER_DISCARD] = enabled }
+            val snapshot = captureGlState(binding, esProfile())
+            assertEquals(enabled, snapshot.rasterizerDiscardEnabled)
+            binding.log.clear()
+            restoreGlState(binding, snapshot)
+            val operation = if (enabled) "enable" else "disable"
+            assertTrue(binding.log.contains("$operation(0x8C89)"))
+        }
     }
 
     @Test fun restoreWritesBackBlendState() {
@@ -357,6 +404,8 @@ class GlStateSnapshotTest {
         integers[GL_PIXEL_UNPACK_BUFFER_BINDING] = intArrayOf(42)
         integers[GL_UNIFORM_BUFFER_BINDING] = intArrayOf(43)
         indexedUniformBuffer[RENG_JOINT_UNIFORM_BINDING_POINT] = 44
+        integers[GL_TRANSFORM_FEEDBACK_BUFFER_BINDING] = intArrayOf(45)
+        indexedTransformFeedbackBuffer[0] = 46
         integers[GL_BLEND_SRC_RGB] = intArrayOf(GL_SRC_ALPHA)
         integers[GL_BLEND_DST_RGB] = intArrayOf(GL_ONE_MINUS_SRC_ALPHA)
         integers[GL_BLEND_SRC_ALPHA] = intArrayOf(GL_ONE)
@@ -389,6 +438,7 @@ class GlStateSnapshotTest {
         enabled[GL_SCISSOR_TEST] = false
         enabled[GL_FRAMEBUFFER_SRGB] = true
         enabled[GL_LINE_SMOOTH] = false
+        enabled[GL_RASTERIZER_DISCARD] = true
     }
 
     private fun esProfile(): RenderContextProfile = RenderContextProfile(

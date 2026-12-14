@@ -42,6 +42,9 @@ internal data class GlStateSnapshot(
     val pixelUnpackBuffer: Int,
     val uniformBuffer: Int,
     val indexedUniformBuffer: Int,
+    val transformFeedbackBuffer: Int,
+    val indexedTransformFeedbackBuffer: Int,
+    val rasterizerDiscardEnabled: Boolean,
     val blendEnabled: Boolean,
     val blendSourceRgb: Int,
     val blendDestinationRgb: Int,
@@ -99,6 +102,10 @@ internal data class GlStateSnapshot(
  * Restore Set is defined as the state RenG writes, and this indexed binding is state RenG has only
  * now started writing. `glGetIntegeri_v` is the query [GL_UNIFORM_BUFFER_BINDING]'s indexed form
  * needs, the same way [getIntegerv] answers the plain form.
+ *
+ * Transform feedback uses only the default object and indexed buffer binding 0. Its generic and
+ * indexed buffer bindings are captured independently for the same reason as the uniform buffer,
+ * along with the rasterizer-discard enable used while capturing vertices.
  */
 internal fun captureGlState(
     binding: GlBinding,
@@ -115,6 +122,9 @@ internal fun captureGlState(
         pixelUnpackBuffer = binding.integer(GL_PIXEL_UNPACK_BUFFER_BINDING),
         uniformBuffer = binding.integer(GL_UNIFORM_BUFFER_BINDING),
         indexedUniformBuffer = binding.integeri(GL_UNIFORM_BUFFER_BINDING, RENG_JOINT_UNIFORM_BINDING_POINT),
+        transformFeedbackBuffer = binding.integer(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING),
+        indexedTransformFeedbackBuffer = binding.integeri(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, 0),
+        rasterizerDiscardEnabled = binding.isEnabled(GL_RASTERIZER_DISCARD),
         blendEnabled = binding.isEnabled(GL_BLEND),
         blendSourceRgb = binding.integer(GL_BLEND_SRC_RGB),
         blendDestinationRgb = binding.integer(GL_BLEND_DST_RGB),
@@ -192,6 +202,7 @@ private fun GlBinding.booleans(pname: Int, count: Int): List<Boolean> {
  * first, with the plain `glBindBuffer` last, makes the plain call authoritative for the generic
  * binding while leaving the indexed binding — which only `glBindBufferBase`/`glBindBufferRange`
  * ever write — exactly as `glBindBufferBase` left it.
+ * The transform-feedback buffer bindings follow this same indexed-before-generic order.
  */
 internal fun restoreGlState(binding: GlBinding, snapshot: GlStateSnapshot) {
     binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, snapshot.drawFramebuffer)
@@ -203,6 +214,9 @@ internal fun restoreGlState(binding: GlBinding, snapshot: GlStateSnapshot) {
     binding.bindBuffer(GL_PIXEL_UNPACK_BUFFER, snapshot.pixelUnpackBuffer)
     binding.bindBufferBase(GL_UNIFORM_BUFFER, RENG_JOINT_UNIFORM_BINDING_POINT, snapshot.indexedUniformBuffer)
     binding.bindBuffer(GL_UNIFORM_BUFFER, snapshot.uniformBuffer)
+    binding.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, snapshot.indexedTransformFeedbackBuffer)
+    binding.bindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, snapshot.transformFeedbackBuffer)
+    binding.setEnabled(GL_RASTERIZER_DISCARD, snapshot.rasterizerDiscardEnabled)
 
     binding.setEnabled(GL_BLEND, snapshot.blendEnabled)
     binding.blendFuncSeparate(

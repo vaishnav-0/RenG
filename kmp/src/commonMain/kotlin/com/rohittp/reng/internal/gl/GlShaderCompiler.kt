@@ -64,6 +64,7 @@ internal fun compileShaderProgram(
     key: ResourceKey,
     vertexPlan: ShaderProfilePlan,
     fragmentPlan: ShaderProfilePlan,
+    transformFeedbackVaryings: Array<String>? = null,
     // Ahead of the observer so a trailing-lambda call still binds the lambda to the observer.
     consumerAuthored: Boolean = false,
     infoLogObserver: ShaderInfoLogObserver = ShaderInfoLogObserver { _, _ -> },
@@ -89,6 +90,9 @@ internal fun compileShaderProgram(
     val program = binding.createProgram()
     binding.attachShader(program, vertexShader)
     binding.attachShader(program, fragmentShader)
+    if (transformFeedbackVaryings != null) {
+        binding.transformFeedbackVaryings(program, transformFeedbackVaryings, GL_INTERLEAVED_ATTRIBS)
+    }
     binding.linkProgram(program)
 
     val status = IntArray(1)

@@ -14,11 +14,9 @@ package com.rohittp.reng.internal.gl
  * by the public mutable fields below, which tests set up before exercising a binding
  * consumer. This class lives only in `commonTest` and is never part of production source.
  *
- * [indexedUniformBuffer] models exactly the one indexed target RenG's Restore Set captures —
- * `GL_UNIFORM_BUFFER_BINDING` at `RENG_JOINT_UNIFORM_BINDING_POINT` — keyed by binding index alone
- * rather than by `(pname, index)`, since that is the only indexed query this fake is ever asked to
- * answer. [getIntegeri_v] reads it and [bindBufferBase] writes it, the same way [integers] backs
- * [getIntegerv] and the various bind calls above it.
+ * [indexedUniformBuffer] and [indexedTransformFeedbackBuffer] model the indexed targets in RenG's
+ * Restore Set, each keyed by binding index. [getIntegeri_v] reads the matching map and
+ * [bindBufferBase]/[bindBufferRange] write it. Generic query responses in [integers] remain static.
  */
 internal class RecordingGlBinding : GlBinding {
     val log: MutableList<String> = mutableListOf()
@@ -60,6 +58,7 @@ internal class RecordingGlBinding : GlBinding {
     val uniformMatrix4fvValues: MutableMap<Int, FloatArray> = mutableMapOf()
     val pixels: MutableMap<Int, ByteArray> = mutableMapOf()
     val indexedUniformBuffer: MutableMap<Int, Int> = mutableMapOf()
+    val indexedTransformFeedbackBuffer: MutableMap<Int, Int> = mutableMapOf()
     private var lastTexImage2DPixels: ByteArray? = null
     private var lastTexImage2DWidth: Int = 0
     private var lastTexImage2DHeight: Int = 0
@@ -106,7 +105,11 @@ internal class RecordingGlBinding : GlBinding {
     override fun getIntegeri_v(pname: Int, index: Int, out: IntArray) {
         require(out.isNotEmpty()) { "an indexed integer query needs a destination" }
         log += "getIntegeri_v(${hex(pname)},$index)"
-        out[0] = indexedUniformBuffer[index] ?: 0
+        out[0] = when (pname) {
+            GL_UNIFORM_BUFFER_BINDING -> indexedUniformBuffer[index] ?: 0
+            GL_TRANSFORM_FEEDBACK_BUFFER_BINDING -> indexedTransformFeedbackBuffer[index] ?: 0
+            else -> 0
+        }
     }
 
     override fun genFramebuffers(count: Int, out: IntArray) = generate("genFramebuffers", count, out)
@@ -280,7 +283,30 @@ internal class RecordingGlBinding : GlBinding {
 
     override fun bindBufferBase(target: Int, index: Int, buffer: Int) {
         log += "bindBufferBase(${hex(target)},$index,$buffer)"
-        indexedUniformBuffer[index] = buffer
+        when (target) {
+            GL_UNIFORM_BUFFER -> indexedUniformBuffer[index] = buffer
+            GL_TRANSFORM_FEEDBACK_BUFFER -> indexedTransformFeedbackBuffer[index] = buffer
+        }
+    }
+
+    override fun bindBufferRange(target: Int, index: Int, buffer: Int, offset: Int, size: Int) {
+        log += "bindBufferRange(${hex(target)},$index,$buffer,$offset,$size)"
+        when (target) {
+            GL_UNIFORM_BUFFER -> indexedUniformBuffer[index] = buffer
+            GL_TRANSFORM_FEEDBACK_BUFFER -> indexedTransformFeedbackBuffer[index] = buffer
+        }
+    }
+
+    override fun transformFeedbackVaryings(program: Int, varyings: Array<String>, bufferMode: Int) {
+        log += "transformFeedbackVaryings($program,${varyings.joinToString(",")},${hex(bufferMode)})"
+    }
+
+    override fun beginTransformFeedback(primitiveMode: Int) {
+        log += "beginTransformFeedback(${hex(primitiveMode)})"
+    }
+
+    override fun endTransformFeedback() {
+        log += "endTransformFeedback()"
     }
 
     override fun bufferData(target: Int, size: Int, data: ByteArray?, usage: Int) {

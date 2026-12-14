@@ -164,9 +164,10 @@ class RendererCapturedRegionTest {
  *
  * `GL_DRAW_FRAMEBUFFER_BINDING` looks like the obvious marker — it is the first thing capture reads
  * — but the lifecycle driver queries it too when it checks the target is complete, so counting it
- * counts more than captures.
+ * counts more than captures. Capture also queries the indexed transform-feedback binding, so the
+ * marker names the uniform-buffer target to count one query per capture.
  */
-private const val CAPTURE_MARKER_PREFIX: String = "getIntegeri_v"
+private const val CAPTURE_MARKER_PREFIX: String = "getIntegeri_v(0x8A28,"
 
 private fun capturingRenderer(binding: RecordingGlBinding): Renderer = createRenderer(
     RendererConfiguration(

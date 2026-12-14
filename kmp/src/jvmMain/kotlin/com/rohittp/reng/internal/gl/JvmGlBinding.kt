@@ -243,6 +243,16 @@ internal object JvmGlBinding : GlBinding {
 
     override fun bindBufferBase(target: Int, index: Int, buffer: Int) = GL30C.glBindBufferBase(target, index, buffer)
 
+    override fun bindBufferRange(target: Int, index: Int, buffer: Int, offset: Int, size: Int) =
+        GL30C.glBindBufferRange(target, index, buffer, offset.toLong(), size.toLong())
+
+    override fun transformFeedbackVaryings(program: Int, varyings: Array<String>, bufferMode: Int) =
+        GL30C.glTransformFeedbackVaryings(program, varyings, bufferMode)
+
+    override fun beginTransformFeedback(primitiveMode: Int) = GL30C.glBeginTransformFeedback(primitiveMode)
+
+    override fun endTransformFeedback() = GL30C.glEndTransformFeedback()
+
     override fun bufferData(target: Int, size: Int, data: ByteArray?, usage: Int) {
         if (data == null || data.isEmpty()) {
             GL15C.nglBufferData(target, size.toLong(), 0L, usage)

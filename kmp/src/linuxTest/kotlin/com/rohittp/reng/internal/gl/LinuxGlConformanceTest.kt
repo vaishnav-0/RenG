@@ -543,7 +543,7 @@ class LinuxGlConformanceTest {
                 dialect,
                 crossDialectLinkPolicy = CrossDialectLinkPolicy.SKIP_ON_LINUX_MESA_LINK_SEGFAULT,
             )
-            assertEquals(9, report.checks.size)
+            assertEquals(10, report.checks.size)
             return assertions(report)
         } finally {
             fixture.destroy()
