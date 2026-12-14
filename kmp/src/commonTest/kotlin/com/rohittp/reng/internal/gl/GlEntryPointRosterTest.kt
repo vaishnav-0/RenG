@@ -5,8 +5,18 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class GlEntryPointRosterTest {
-    @Test fun rosterHasExactlyNinetyNineEntryPoints() {
-        assertEquals(99, GlEntryPoint.entries.size)
+    @Test fun rosterHasExactlyOneHundredAndTwoEntryPoints() {
+        assertEquals(102, GlEntryPoint.entries.size)
+    }
+
+    @Test fun feedbackObjectEntryPointsAreAppendedWithoutMovingExistingOrdinals() {
+        assertEquals(98, GlEntryPoint.UNMAP_BUFFER.ordinal)
+        assertEquals(
+            listOf("glGenTransformFeedbacks", "glBindTransformFeedback", "glDeleteTransformFeedbacks"),
+            GlEntryPoint.entries.drop(99).map { it.cName },
+        )
+        assertEquals(0x8E22, GL_TRANSFORM_FEEDBACK)
+        assertEquals(0x8E25, GL_TRANSFORM_FEEDBACK_BINDING)
     }
 
     @Test fun theRosterContainsTheThreeUniformSettersTheShaderInterfaceNeeds() {

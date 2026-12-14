@@ -507,6 +507,23 @@ class TerrainAcquisitionTest {
     // ---- decoded content held across frames ------------------------------------------------------
 
     @Test
+    fun terminalClearDropsDecodedTexelsAndRefusesLateRecordings() = runTest {
+        val cache = DecodedDemTexels(capacityBytes = 16)
+        val texels = cachedTexels("held")
+        cache.recordUse(listOf(texels))
+        val inFlight = cache.snapshot()
+        assertEquals(1, cache.size)
+        cache.clear()
+        assertEquals(0, cache.size)
+        assertTrue(cache.snapshot().isEmpty())
+        cache.recordUse(inFlight.values)
+        assertTrue(cache.snapshot().isEmpty(), "a preparation completing after close cannot retain texels again")
+        assertSame(texels, inFlight["held"], "an in-flight frame keeps its own strong reference")
+        cache.clear()
+        assertEquals(0, cache.size, "terminal clear is idempotent")
+    }
+
+    @Test
     fun evictsTheLeastRecentlyUsedDigestAndRecallingOneMakesItMostRecent() = runTest {
         val cache = DecodedDemTexels(capacityBytes = 2L * 4)
         val a = cachedTexels("a")

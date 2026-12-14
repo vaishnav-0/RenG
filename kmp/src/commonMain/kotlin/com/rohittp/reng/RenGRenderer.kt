@@ -335,6 +335,9 @@ internal class RenGRenderer(
      * meets a `terrain` block never calls it.
      */
     private val terrainAcquisition: TerrainAcquisition = TerrainAcquisition(basemapEngineHost)
+
+    /** Decoded DEM digests retained between preparations. For tests. */
+    internal val decodedDemTexelCount: Int get() = terrainAcquisition.decodedDemTexelCount
     private val consumerPipelines = ConsumerPipelineCache(configuration.maximumCachedConsumerPipelines)
     private val contentTextures = ContentTextureCache(glObjectRegistry = glObjectRegistry)
     private val externalSourceLock = PlatformLock()
@@ -3663,6 +3666,7 @@ internal class RenGRenderer(
                 cache = programs,
                 globe = resolvedCamera is ResolvedGlobeCamera,
                 deriver = geometryKeyDeriver,
+                transformFeedbackObjects = profile.supportsTransformFeedbackObjects,
             )
             // Terrain must still draw when the optional feedback program is refused.
             if (result is GlProgramResult.Failed) result.failure.diagnostic?.let { stagedDiagnostics += it }
@@ -4584,6 +4588,7 @@ internal class RenGRenderer(
                 bloomResourceManager.forgetResources()
                 stickerAnchorDepthTarget = null
                 residentCache.closeAll()
+                terrainAcquisition.close()
                 // CONTEXT.md's Close entry says a close "releases CPU state", and these two are exactly
                 // that and nothing more: an immutable Rentile batch and one decoded atlas, no GL handle
                 // between them, so unlike everything above they need no context and can never fail. They

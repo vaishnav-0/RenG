@@ -127,13 +127,19 @@ private fun assertContextAdoption(
 }
 
 private fun assertEntryPointInventory(binding: GlBinding) {
-    assertEquals(99, GlEntryPoint.entries.size)
+    assertEquals(102, GlEntryPoint.entries.size)
     assertTrue(binding.getString(GL_VENDOR)?.isNotBlank() == true)
 
     val names = IntArray(1)
     binding.genVertexArrays(1, names)
     val vertexArray = names[0]
     binding.bindVertexArray(vertexArray)
+
+    binding.genTransformFeedbacks(1, names)
+    val feedback = names[0]
+    binding.bindTransformFeedback(GL_TRANSFORM_FEEDBACK, feedback)
+    binding.bindTransformFeedback(GL_TRANSFORM_FEEDBACK, 0)
+    binding.deleteTransformFeedbacks(1, intArrayOf(feedback))
 
     binding.genSamplers(1, names)
     val sampler = names[0]
@@ -679,6 +685,7 @@ private fun assertTransformFeedbackDrawAndRestore(binding: GlBinding, profile: R
     withCapturedGlState(binding, profile) { gl ->
         val buffers = IntArray(2)
         val vertexArrays = IntArray(2)
+        val feedback = IntArray(1)
         val texture = IntArray(1)
         val framebuffer = IntArray(1)
         val programs = mutableListOf<Int>()
@@ -742,6 +749,8 @@ private fun assertTransformFeedbackDrawAndRestore(binding: GlBinding, profile: R
 
             gl.genBuffers(2, buffers)
             gl.genVertexArrays(2, vertexArrays)
+            gl.genTransformFeedbacks(1, feedback)
+            gl.bindTransformFeedback(GL_TRANSFORM_FEEDBACK, feedback[0])
             gl.bindVertexArray(vertexArrays[0])
             gl.bindBuffer(GL_ARRAY_BUFFER, buffers[0])
             val input = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f)
@@ -829,6 +838,8 @@ private fun assertTransformFeedbackDrawAndRestore(binding: GlBinding, profile: R
             gl.bindFramebuffer(GL_READ_FRAMEBUFFER, 0)
             gl.bindTexture(GL_TEXTURE_2D, 0)
             gl.deleteVertexArrays(2, vertexArrays)
+            gl.bindTransformFeedback(GL_TRANSFORM_FEEDBACK, 0)
+            gl.deleteTransformFeedbacks(1, feedback)
             gl.deleteBuffers(2, buffers)
             gl.deleteFramebuffers(1, framebuffer)
             gl.deleteTextures(1, texture)
@@ -842,23 +853,49 @@ private fun assertTransformFeedbackDrawAndRestore(binding: GlBinding, profile: R
     assertEquals(before, captureGlState(binding, profile), "transform feedback must leave the Restore Set unchanged")
     assertEquals(GL_NO_ERROR, GlErrorQueue.firstOwnError(binding), "transform-feedback state restore")
 
-    // A host's glBindBufferRange at slot 0 comes back as the same range, not as the whole buffer.
+    // An inactive host object retains its capture state and range through RenG's real self-check.
     val hostBuffer = IntArray(1)
+    val hostFeedback = IntArray(1)
+    val cache = GeometryDrapeCache()
+    val programs = GlProgramCache()
     binding.genBuffers(1, hostBuffer)
+    binding.genTransformFeedbacks(1, hostFeedback)
     try {
+        binding.bindTransformFeedback(GL_TRANSFORM_FEEDBACK, hostFeedback[0])
         binding.bindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, hostBuffer[0])
         binding.bufferData(GL_TRANSFORM_FEEDBACK_BUFFER, HOST_FEEDBACK_BUFFER_BYTES, null, GL_DYNAMIC_DRAW)
         binding.bindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, 0)
         binding.bindBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, hostBuffer[0], HOST_RANGE_OFFSET, HOST_RANGE_SIZE)
-        withCapturedGlState(binding, profile) { gl ->
-            gl.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0)
-        }
+        val hostState = captureGlState(binding, profile)
         fun indexed(pname: Int): Int = IntArray(1).also { binding.getIntegeri_v(pname, 0, it) }.single()
-        assertEquals(hostBuffer[0], indexed(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING), "the host's buffer is back at slot 0")
-        assertEquals(HOST_RANGE_OFFSET, indexed(GL_TRANSFORM_FEEDBACK_BUFFER_START), "with the host's range start")
-        assertEquals(HOST_RANGE_SIZE, indexed(GL_TRANSFORM_FEEDBACK_BUFFER_SIZE), "and the host's range size")
+        fun assertHostRange() {
+            assertEquals(hostFeedback[0], IntArray(1).also {
+                binding.getIntegerv(GL_TRANSFORM_FEEDBACK_BINDING, it)
+            }.single(), "the host's feedback object is bound")
+            assertEquals(hostBuffer[0], indexed(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING), "the host's buffer is back at slot 0")
+            assertEquals(HOST_RANGE_OFFSET, indexed(GL_TRANSFORM_FEEDBACK_BUFFER_START), "with the host's range start")
+            assertEquals(HOST_RANGE_SIZE, indexed(GL_TRANSFORM_FEEDBACK_BUFFER_SIZE), "and the host's range size")
+        }
+        withCapturedGlState(binding, profile) { gl ->
+            try {
+                cache.ensureProgram(gl, profile.dialect, programs, false, ResourceKeyDeriver())
+                assertTrue(cache.program(false) != null, "RenG's Mercator self-check must capture successfully")
+                // Check before restore too: writing the same host range back would hide object damage.
+                gl.bindTransformFeedback(GL_TRANSFORM_FEEDBACK, hostFeedback[0])
+                assertHostRange()
+                // Retain the separate range-restore check: deliberately disturb the host's slot,
+                // then leave RenG's object bound so restore must rebind the host before its range.
+                gl.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0)
+                cache.bindFeedback(gl)
+            } finally {
+                cache.delete(gl, programs)
+            }
+        }
+        assertHostRange()
+        assertEquals(hostState, captureGlState(binding, profile), "the host object's Restore Set is unchanged")
     } finally {
-        binding.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0)
+        restoreGlState(binding, before)
+        binding.deleteTransformFeedbacks(1, hostFeedback)
         binding.deleteBuffers(1, hostBuffer)
     }
     assertEquals(GL_NO_ERROR, GlErrorQueue.firstOwnError(binding), "host feedback range restore")

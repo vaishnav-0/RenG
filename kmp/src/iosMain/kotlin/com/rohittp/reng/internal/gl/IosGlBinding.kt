@@ -35,6 +35,7 @@ import platform.gles3.glBindFramebuffer
 import platform.gles3.glBindRenderbuffer
 import platform.gles3.glBindSampler
 import platform.gles3.glBindTexture
+import platform.gles3.glBindTransformFeedback
 import platform.gles3.glBindVertexArray
 import platform.gles3.glBlendColor
 import platform.gles3.glBlendEquationSeparate
@@ -59,6 +60,7 @@ import platform.gles3.glDeleteRenderbuffers
 import platform.gles3.glDeleteSamplers
 import platform.gles3.glDeleteShader
 import platform.gles3.glDeleteTextures
+import platform.gles3.glDeleteTransformFeedbacks
 import platform.gles3.glDeleteVertexArrays
 import platform.gles3.glDepthFunc
 import platform.gles3.glDepthMask
@@ -82,6 +84,7 @@ import platform.gles3.glGenSamplers
 import platform.gles3.glGenVertexArrays
 import platform.gles3.glGenerateMipmap
 import platform.gles3.glGenTextures
+import platform.gles3.glGenTransformFeedbacks
 import platform.gles3.glGetAttribLocation
 import platform.gles3.glGetBooleanv
 import platform.gles3.glGetError
@@ -370,6 +373,18 @@ internal object IosGlBinding : GlBinding {
                 program.toUInt(), varyings.size, allocArrayOf(varyings.map { it.cstr.ptr }), bufferMode.toUInt(),
             )
         }
+    }
+
+    override fun genTransformFeedbacks(count: Int, out: IntArray) = memScoped {
+        generateNames(count, out, "glGenTransformFeedbacks") { n, buf -> glGenTransformFeedbacks(n, buf) }
+    }
+
+    override fun deleteTransformFeedbacks(count: Int, names: IntArray) = memScoped {
+        deleteNames(count, names, "glDeleteTransformFeedbacks") { n, buf -> glDeleteTransformFeedbacks(n, buf) }
+    }
+
+    override fun bindTransformFeedback(target: Int, id: Int) {
+        glBindTransformFeedback(target.toUInt(), id.toUInt())
     }
 
     override fun beginTransformFeedback(primitiveMode: Int) {

@@ -86,21 +86,21 @@ class IosGlConformanceTest {
     /**
      * The roster, and the one platform-specific hazard iOS carries.
      *
-     * On Linux `openPlatformGlBinding()` resolves all 91 entry points by `dlsym` and returns
+     * On Linux `openPlatformGlBinding()` resolves all 102 entry points by `dlsym` and returns
      * `Unsupported` if any is missing, so the binding result is itself the proof. **On iOS it returns
      * `Bound` unconditionally** (`IosGlBinding.kt:599`), because Kotlin/Native resolves
      * `platform.gles3` symbols against `OpenGLES.framework` when it links the test binary. So the
      * three things that actually establish resolution here are: the link succeeding at all; this
      * test driving [adoptRenderContext], which reads version, renderer, extensions and three
      * `GL_MAX_*` limits through the binding and requires a clean error flag afterwards; and the
-     * conformance suite's `entry-point-inventory` check, which calls the VAO, sampler,
+     * conformance suite's `entry-point-inventory` check, which calls the VAO, feedback-object, sampler,
      * `texStorage2D`, two-framebuffer, `drawBuffers`, `readBuffer` and `blitFramebuffer` family and
      * their deletes. Asserting `Bound` alone would assert nothing at all on this target.
      *
      * Two honest qualifications. The roster-size assertion here is a **restatement** — `runGlConformanceSuite`
-     * asserts the same 91 in the same process, and so does `GlEntryPointRosterTest` on a fake — kept only
+     * asserts the same 102 in the same process, and so does `GlEntryPointRosterTest` on a fake — kept only
      * so this test states its own claim instead of borrowing one from a suite it also calls. And no test
-     * on any target asserts that all 91 entry points *execute*; the inventory check drives roughly a
+     * on any target asserts that all 102 entry points *execute*; the inventory check drives roughly a
      * quarter of them and the rest are covered by whichever suite happens to need them. Widening that is
      * the cheapest next increment here.
      */
@@ -108,7 +108,7 @@ class IosGlConformanceTest {
         val fixture = EaglOffscreenContext.create()
         try {
             val binding = bindOrFail()
-            assertEquals(99, GlEntryPoint.entries.size)
+            assertEquals(102, GlEntryPoint.entries.size)
 
             val profile = when (val adoption = adoptRenderContext(binding)) {
                 is RenderContextAdoption.Adopted -> adoption.profile

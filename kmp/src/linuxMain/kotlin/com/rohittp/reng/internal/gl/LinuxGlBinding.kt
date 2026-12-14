@@ -160,6 +160,12 @@ internal class LinuxGlBinding(table: List<COpaquePointer>) : GlBinding {
     private val transformFeedbackVaryingsFn: CPointer<CFunction<
         (UInt, Int, CPointer<CPointerVar<ByteVar>>?, UInt) -> Unit>> =
         table[GlEntryPoint.TRANSFORM_FEEDBACK_VARYINGS.ordinal].reinterpret()
+    private val genTransformFeedbacksFn: CPointer<CFunction<(Int, CPointer<UIntVar>?) -> Unit>> =
+        table[GlEntryPoint.GEN_TRANSFORM_FEEDBACKS.ordinal].reinterpret()
+    private val bindTransformFeedbackFn: CPointer<CFunction<(UInt, UInt) -> Unit>> =
+        table[GlEntryPoint.BIND_TRANSFORM_FEEDBACK.ordinal].reinterpret()
+    private val deleteTransformFeedbacksFn: CPointer<CFunction<(Int, CPointer<UIntVar>?) -> Unit>> =
+        table[GlEntryPoint.DELETE_TRANSFORM_FEEDBACKS.ordinal].reinterpret()
     private val beginTransformFeedbackFn: CPointer<CFunction<(UInt) -> Unit>> =
         table[GlEntryPoint.BEGIN_TRANSFORM_FEEDBACK.ordinal].reinterpret()
     private val endTransformFeedbackFn: CPointer<CFunction<() -> Unit>> =
@@ -482,6 +488,12 @@ internal class LinuxGlBinding(table: List<COpaquePointer>) : GlBinding {
             )
         }
     }
+
+    override fun genTransformFeedbacks(count: Int, out: IntArray) = generateNames(count, out, genTransformFeedbacksFn)
+
+    override fun deleteTransformFeedbacks(count: Int, names: IntArray) = deleteNames(count, names, deleteTransformFeedbacksFn)
+
+    override fun bindTransformFeedback(target: Int, id: Int) = bindTransformFeedbackFn(target.toUInt(), id.toUInt())
 
     override fun beginTransformFeedback(primitiveMode: Int) = beginTransformFeedbackFn(primitiveMode.toUInt())
 

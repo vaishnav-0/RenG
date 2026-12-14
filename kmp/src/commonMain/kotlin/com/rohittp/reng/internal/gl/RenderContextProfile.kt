@@ -18,6 +18,8 @@ internal const val ES_SHADING_LANGUAGE_PREFIX: String = "OpenGL ES GLSL ES"
 internal const val ES_VERSION_PREFIX: String = "OpenGL ES "
 internal val MINIMUM_GLES_VERSION: GlVersion = GlVersion(3, 0)
 internal val MINIMUM_DESKTOP_VERSION: GlVersion = GlVersion(3, 3)
+internal val TRANSFORM_FEEDBACK_OBJECTS_DESKTOP_VERSION: GlVersion = GlVersion(4, 0)
+internal const val TRANSFORM_FEEDBACK_OBJECTS_EXTENSION: String = "GL_ARB_transform_feedback2"
 internal const val ES3_COMPATIBILITY_EXTENSION: String = "GL_ARB_ES3_compatibility"
 internal const val SRGB_WRITE_CONTROL_EXTENSION: String = "GL_EXT_sRGB_write_control"
 internal const val HALF_FLOAT_COLOUR_BUFFER_EXTENSION: String = "GL_EXT_color_buffer_half_float"
@@ -92,6 +94,13 @@ internal data class RenderContextProfile(
     val maxColorAttachments: Int,
     val maxCombinedTextureImageUnits: Int,
     val supportsHalfFloatColourBuffer: Boolean = false,
+    /**
+     * Whether this context has transform-feedback objects (`glGenTransformFeedbacks`): every ES 3.0
+     * context, and desktop GL from 4.0 or with `GL_ARB_transform_feedback2`. RenG's desktop floor is 3.3,
+     * so without them the drape captures into the default object and the Restore Set neither queries nor
+     * restores `GL_TRANSFORM_FEEDBACK_BINDING`, which such a context does not know (ADR 0117).
+     */
+    val supportsTransformFeedbackObjects: Boolean = true,
 ) {
     /**
      * Whether this context samples ETC2 and EAC textures itself (ADR 0084): every ES 3.0 context must,
@@ -177,6 +186,12 @@ internal fun adoptRenderContext(binding: GlBinding): RenderContextAdoption {
                 ShaderDialect.GLES ->
                     HALF_FLOAT_COLOUR_BUFFER_EXTENSION in extensions ||
                         FLOAT_COLOUR_BUFFER_EXTENSION in extensions
+            },
+            supportsTransformFeedbackObjects = when (dialect) {
+                ShaderDialect.GLES -> true
+                ShaderDialect.DESKTOP ->
+                    version >= TRANSFORM_FEEDBACK_OBJECTS_DESKTOP_VERSION ||
+                        TRANSFORM_FEEDBACK_OBJECTS_EXTENSION in extensions
             },
         ),
     )

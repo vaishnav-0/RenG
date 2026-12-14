@@ -119,9 +119,13 @@ internal interface GlBinding {
      */
     fun transformFeedbackVaryings(program: Int, varyings: Array<String>, bufferMode: Int)
 
+    fun genTransformFeedbacks(count: Int, out: IntArray)
+    fun bindTransformFeedback(target: Int, id: Int)
+    fun deleteTransformFeedbacks(count: Int, names: IntArray)
+
     /**
      * Starts capturing vertices of [primitiveMode] into the indexed transform-feedback buffers
-     * of the default transform-feedback object. Each begin must be paired with [endTransformFeedback].
+     * of the bound transform-feedback object. Each begin must be paired with [endTransformFeedback].
      */
     fun beginTransformFeedback(primitiveMode: Int)
 

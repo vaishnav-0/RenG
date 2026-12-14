@@ -80,6 +80,7 @@ class GlStateSnapshotTest {
         assertEquals(listOf(true, true, true, true), snapshot.colourWriteMask)
         assertEquals(listOf(0f, 0f, 0f, 0f), snapshot.colourClearValue)
         assertEquals(1f, snapshot.depthClearValue)
+        assertEquals(47, snapshot.transformFeedback)
         assertEquals(45, snapshot.transformFeedbackBuffer)
         assertEquals(46, snapshot.indexedTransformFeedbackBuffer)
         assertEquals(true, snapshot.rasterizerDiscardEnabled)
@@ -154,6 +155,34 @@ class GlStateSnapshotTest {
             assertTrue(indexedWrite >= 0, indexed)
             assertTrue(genericWrite > indexedWrite, "the generic binding must be restored last: ${binding.log}")
         }
+    }
+
+    @Test fun aContextWithoutFeedbackObjectsNeitherQueriesNorRestoresTheirBinding() {
+        // RenG's desktop floor is GL 3.3, which has no transform-feedback objects; querying 0x8E25 there
+        // would raise GL_INVALID_ENUM inside every captured region.
+        val binding = populatedBinding()
+        val snapshot = captureGlState(binding, esProfile().copy(supportsTransformFeedbackObjects = false))
+        assertTrue("getIntegerv(0x8E25)" !in binding.log, "the binding must not be queried")
+        assertEquals(NO_TRANSFORM_FEEDBACK_OBJECTS, snapshot.transformFeedback)
+        binding.log.clear()
+        restoreGlState(binding, snapshot)
+        assertTrue(binding.log.none { it.startsWith("bindTransformFeedback(") }, "nothing to rebind: ${binding.log}")
+    }
+
+    @Test fun restoreBindsTheHostFeedbackObjectBeforeRestoringItsIndexedRange() {
+        val binding = populatedBinding()
+        val snapshot = captureGlState(binding, esProfile()).copy(
+            indexedTransformFeedbackStart = 256, indexedTransformFeedbackSize = 128,
+        )
+        assertTrue("getIntegerv(0x8E25)" in binding.log)
+        binding.log.clear()
+        restoreGlState(binding, snapshot)
+        val objectWrite = binding.log.indexOf("bindTransformFeedback(0x8E22,47)")
+        val rangeWrite = binding.log.indexOf("bindBufferRange(0x8C8E,0,46,256,128)")
+        val genericWrite = binding.log.indexOf("bindBuffer(0x8C8E,45)")
+        assertTrue(objectWrite >= 0, "the host's object must be rebound")
+        assertTrue(rangeWrite > objectWrite, "slot 0 belongs to the rebound host object")
+        assertTrue(genericWrite > rangeWrite, "the generic buffer is restored last")
     }
 
     @Test fun restoreWritesBackRasterizerDiscardWhenEnabledAndDisabled() {
@@ -405,6 +434,7 @@ class GlStateSnapshotTest {
         integers[GL_UNIFORM_BUFFER_BINDING] = intArrayOf(43)
         indexedUniformBuffer[RENG_JOINT_UNIFORM_BINDING_POINT] = 44
         integers[GL_TRANSFORM_FEEDBACK_BUFFER_BINDING] = intArrayOf(45)
+        integers[GL_TRANSFORM_FEEDBACK_BINDING] = intArrayOf(47)
         indexedTransformFeedbackBuffer[0] = 46
         integers[GL_BLEND_SRC_RGB] = intArrayOf(GL_SRC_ALPHA)
         integers[GL_BLEND_DST_RGB] = intArrayOf(GL_ONE_MINUS_SRC_ALPHA)

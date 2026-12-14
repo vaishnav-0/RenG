@@ -1615,6 +1615,8 @@ internal class SceneContent(
             floorMetres = terrain.floorMetres?.toFiniteFloat() ?: NO_GROUND_FLOOR_METRES,
         )
         val draped = HashMap<Int, DrapedGeometry>()
+        // Cleanup writes indexed slot 0 even when there are no parts to capture.
+        cache.bindFeedback(binding)
         binding.enable(GL_RASTERIZER_DISCARD)
         try {
             scene.geometries.forEachIndexed { index, item ->
@@ -1648,7 +1650,7 @@ internal class SceneContent(
         // pass (GL_OUT_OF_MEMORY growing an output buffer, say) drops this frame's captures, and every
         // geometry draws on its CPU drape instead.
         if (GlErrorQueue.firstOwnError(binding) != GL_NO_ERROR) {
-            cache.abandonFrame()
+            cache.abandonFrame(binding)
             return emptyMap()
         }
         return draped

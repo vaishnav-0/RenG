@@ -8,6 +8,7 @@ import org.lwjgl.opengl.GL20C
 import org.lwjgl.opengl.GL30C
 import org.lwjgl.opengl.GL31C
 import org.lwjgl.opengl.GL33C
+import org.lwjgl.opengl.GL40C
 import org.lwjgl.opengl.GL41C
 import org.lwjgl.opengl.GL42C
 import org.lwjgl.system.MemoryStack
@@ -248,6 +249,21 @@ internal object JvmGlBinding : GlBinding {
 
     override fun transformFeedbackVaryings(program: Int, varyings: Array<String>, bufferMode: Int) =
         GL30C.glTransformFeedbackVaryings(program, varyings, bufferMode)
+
+    override fun genTransformFeedbacks(count: Int, out: IntArray) {
+        require(out.size >= count) { "glGenTransformFeedbacks needs room for $count names" }
+        if (count == 0) return
+        val names = IntArray(count)
+        GL40C.glGenTransformFeedbacks(names)
+        names.copyInto(out)
+    }
+
+    override fun deleteTransformFeedbacks(count: Int, names: IntArray) {
+        if (count == 0) return
+        GL40C.glDeleteTransformFeedbacks(names.first(count))
+    }
+
+    override fun bindTransformFeedback(target: Int, id: Int) = GL40C.glBindTransformFeedback(target, id)
 
     override fun beginTransformFeedback(primitiveMode: Int) = GL30C.glBeginTransformFeedback(primitiveMode)
 

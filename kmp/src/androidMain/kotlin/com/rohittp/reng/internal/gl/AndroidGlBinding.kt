@@ -238,6 +238,21 @@ internal object AndroidGlBinding : GlBinding {
         GLES30.glTransformFeedbackVaryings(program, varyings, bufferMode)
     }
 
+    override fun genTransformFeedbacks(count: Int, out: IntArray) {
+        require(out.size >= count) { "glGenTransformFeedbacks needs room for $count names" }
+        if (count == 0) return
+        GLES30.glGenTransformFeedbacks(count, out, 0)
+    }
+
+    override fun deleteTransformFeedbacks(count: Int, names: IntArray) {
+        if (count == 0) return
+        GLES30.glDeleteTransformFeedbacks(count, names, 0)
+    }
+
+    override fun bindTransformFeedback(target: Int, id: Int) {
+        GLES30.glBindTransformFeedback(target, id)
+    }
+
     override fun beginTransformFeedback(primitiveMode: Int) {
         GLES30.glBeginTransformFeedback(primitiveMode)
     }

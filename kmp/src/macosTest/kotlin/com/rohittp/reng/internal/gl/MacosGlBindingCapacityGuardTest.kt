@@ -82,5 +82,17 @@ class MacosGlBindingCapacityGuardTest {
         // this is the "guard on emptiness, not just on count" half of the original defect.
         MacosGlBinding.genFramebuffers(0, IntArray(0))
         MacosGlBinding.deleteFramebuffers(0, IntArray(0))
+        MacosGlBinding.genTransformFeedbacks(0, IntArray(0))
+        MacosGlBinding.deleteTransformFeedbacks(0, IntArray(0))
+    }
+
+    @Test fun genTransformFeedbacksRejectsAnOutArrayShorterThanCount() {
+        assertFailsWith<IllegalArgumentException> { MacosGlBinding.genTransformFeedbacks(2, IntArray(1)) }
+        assertFailsWith<IllegalArgumentException> { MacosGlBinding.genTransformFeedbacks(1, IntArray(0)) }
+    }
+
+    @Test fun deleteTransformFeedbacksRejectsANamesArrayShorterThanCount() {
+        assertFailsWith<IllegalArgumentException> { MacosGlBinding.deleteTransformFeedbacks(2, IntArray(1)) }
+        assertFailsWith<IllegalArgumentException> { MacosGlBinding.deleteTransformFeedbacks(1, IntArray(0)) }
     }
 }

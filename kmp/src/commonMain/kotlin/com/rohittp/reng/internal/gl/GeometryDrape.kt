@@ -6,6 +6,7 @@ import com.rohittp.reng.RenGErrorCode
 import com.rohittp.reng.ShaderPair
 import com.rohittp.reng.internal.identity.ResourceKeyDeriver
 import com.rohittp.reng.internal.math.DoubleMatrix4
+import com.rohittp.reng.internal.math.DoubleVector3
 import com.rohittp.reng.internal.planning.SpatialOutcome
 import com.rohittp.reng.internal.planning.resolveGeometry
 import com.rohittp.reng.internal.projection.ResolvedFrameCamera
@@ -163,13 +164,13 @@ internal val GLOBE_GEOMETRY_DRAPE_VERTEX_SOURCE: String = "#version 300 es\n" + 
 """.trimIndent()
 
 internal val MERCATOR_GEOMETRY_DRAPE_VERTEX_SOURCE: String = "#version 300 es\n" + DRAPE_COMMON_SOURCE + """
-    uniform vec3 rengDrapeTopLeft;
-    uniform vec3 rengDrapeEast;
-    uniform vec3 rengDrapeSouth;
+    uniform vec3 rengDrapeTileOrigin;
+    uniform vec3 rengDrapeTileEast;
+    uniform vec3 rengDrapeTileSouth;
     uniform vec2 rengGroundMercatorY;
     uniform float rengGroundElevationScale;
     void main() {
-        vec3 onQuad = rengDrapeTopLeft + rengDrapeEast * rengDrapeUv.x + rengDrapeSouth * rengDrapeUv.y;
+        vec3 onQuad = rengDrapeTileOrigin + rengDrapeTileEast * rengDrapeGrid.x + rengDrapeTileSouth * rengDrapeGrid.y;
         float y = mix(rengGroundMercatorY.x, rengGroundMercatorY.y, rengDrapeGrid.y);
         float rise = rengDrapeSurfaceMetres() * rengGroundElevationScale *
             cosh(3.141592653589793 * (1.0 - 2.0 * y));
@@ -196,9 +197,9 @@ internal class GeometryDrapeProgram(
     val unitSphereToCameraRelative: Int,
     val tileEdges: Int,
     val radialPerMetre: Int,
-    val topLeft: Int,
-    val east: Int,
-    val south: Int,
+    val tileOrigin: Int,
+    val tileEast: Int,
+    val tileSouth: Int,
     val mercatorY: Int,
     val elevationScale: Int,
 )
@@ -233,10 +234,12 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
 
     private val meshes = LinkedHashMap<DrapeMeshKey, UploadedDrapeMesh>()
     private val pinned = HashSet<DrapeMeshKey>()
+    private val uploadedThisFrame = HashSet<DrapeMeshKey>()
     private var meshBytes: Int = 0
     internal var buildCount: Long = 0
         private set
     private var vertexArray: Int = 0
+    private var transformFeedback: Int = 0
     private val outputs = ArrayList<DrapeOutputBuffer>()
     private var nextOutput: Int = 0
     private val programs = HashMap<Boolean, GeometryDrapeProgram>()
@@ -245,15 +248,26 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
 
     fun beginFrame() {
         pinned.clear()
+        uploadedThisFrame.clear()
         nextOutput = 0
         groundLodsThisFrame = 0
     }
 
     /**
      * Forgets this frame's captures after its feedback pass raised a GL error, so the frame draws on
-     * the CPU drape and [partsThisFrame] reads zero. The meshes stay cached; the next frame tries again.
+     * the CPU drape and [partsThisFrame] reads zero. Allocations made during the failed pass cannot be
+     * trusted: discard its new meshes and output storage so the next frame allocates them again.
      */
-    fun abandonFrame() {
+    fun abandonFrame(binding: GlBinding) {
+        uploadedThisFrame.forEach { key ->
+            meshes.remove(key)?.let { mesh ->
+                deleteMesh(binding, mesh)
+                meshBytes -= mesh.byteCount
+            }
+        }
+        uploadedThisFrame.clear()
+        outputs.forEach { binding.deleteBuffers(1, intArrayOf(it.name)) }
+        outputs.clear()
         pinned.clear()
         nextOutput = 0
         groundLodsThisFrame = 0
@@ -271,7 +285,9 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
         cache: GlProgramCache,
         globe: Boolean,
         deriver: ResourceKeyDeriver,
+        transformFeedbackObjects: Boolean = true,
     ): GlProgramResult? {
+        ownsFeedbackObject = transformFeedbackObjects
         if (globe in programs || globe in refusedPrograms) return null
         val pair = ShaderPair(
             vertexSource = if (globe) GLOBE_GEOMETRY_DRAPE_VERTEX_SOURCE else MERCATOR_GEOMETRY_DRAPE_VERTEX_SOURCE,
@@ -311,13 +327,13 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
             unitSphereToCameraRelative = location("rengDrapeUnitSphereToCameraRelative"),
             tileEdges = location(GLOBE_GROUND_TILE_EDGES_UNIFORM_NAME),
             radialPerMetre = location(GLOBE_GROUND_RADIAL_PER_METRE_UNIFORM_NAME),
-            topLeft = location("rengDrapeTopLeft"),
-            east = location("rengDrapeEast"),
-            south = location("rengDrapeSouth"),
+            tileOrigin = location("rengDrapeTileOrigin"),
+            tileEast = location("rengDrapeTileEast"),
+            tileSouth = location("rengDrapeTileSouth"),
             mercatorY = location("rengGroundMercatorY"),
             elevationScale = location("rengGroundElevationScale"),
         )
-        val error = drapeProgramSelfCheckError(binding, linked, globe)
+        val error = drapeProgramSelfCheckError(binding, linked, globe, this)
         if (error == null || (!globe && error > SELF_CHECK_MERCATOR_TOLERANCE_PIXELS)) {
             // Refused for the life of this context: the CPU drape stays, and the renderer stages the
             // diagnostic below once, as it does for a program that failed to link.
@@ -389,6 +405,7 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
             indexCount = mesh.triangleIndices.size, byteCount = byteCount,
         )
         meshes[key] = uploaded
+        uploadedThisFrame += key
         pinned += key
         meshBytes += byteCount
         buildCount += 1
@@ -424,10 +441,28 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
         binding.vertexAttribPointer(1, 2, GL_FLOAT, false, 4 * Float.SIZE_BYTES, 2 * Float.SIZE_BYTES)
     }
 
+    /**
+     * Whether captures get a private object; false on a desktop context below GL 4.0 without
+     * `GL_ARB_transform_feedback2`, where they use the default object as before. Set by [ensureProgram].
+     */
+    internal var ownsFeedbackObject: Boolean = true
+
+    /** All captures, including the program self-check, use this context's private object when it has one. */
+    fun bindFeedback(binding: GlBinding) {
+        if (!ownsFeedbackObject) return
+        if (transformFeedback == 0) {
+            val names = IntArray(1)
+            binding.genTransformFeedbacks(1, names)
+            transformFeedback = names[0]
+        }
+        binding.bindTransformFeedback(GL_TRANSFORM_FEEDBACK, transformFeedback)
+    }
+
     fun delete(binding: GlBinding, cache: GlProgramCache) {
         meshes.values.forEach { deleteMesh(binding, it) }
         outputs.forEach { binding.deleteBuffers(1, intArrayOf(it.name)) }
         if (vertexArray != 0) binding.deleteVertexArrays(1, intArrayOf(vertexArray))
+        if (transformFeedback != 0) binding.deleteTransformFeedbacks(1, intArrayOf(transformFeedback))
         programs.values.forEach { program -> cache.remove(program.key)?.let { binding.deleteProgram(it) } }
         forgetContext()
     }
@@ -436,10 +471,12 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
     fun forgetContext() {
         meshes.clear()
         pinned.clear()
+        uploadedThisFrame.clear()
         meshBytes = 0
         outputs.clear()
         nextOutput = 0
         vertexArray = 0
+        transformFeedback = 0
         programs.clear()
         refusedPrograms.clear()
         selfCheckErrors.clear()
@@ -451,6 +488,33 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
 }
 
 private class DrapeOutputBuffer(val name: Int, var capacity: Int)
+
+internal data class MercatorDrapeTileAffine(
+    val origin: DoubleVector3,
+    val east: DoubleVector3,
+    val south: DoubleVector3,
+)
+
+/** Compose the tile's affine in Double; only the three uploaded uniforms narrow to Float. */
+internal fun mercatorDrapeTileAffine(
+    bounds: GeometryMercatorBounds,
+    corners: List<DoubleVector3>,
+    lod: Int,
+    unwrappedX: Long,
+    tileY: Int,
+): MercatorDrapeTileAffine {
+    val dimension = (1L shl lod).toDouble()
+    val width = bounds.eastX - bounds.westX
+    val height = bounds.southY - bounds.northY
+    val u0 = (unwrappedX.toDouble() / dimension - bounds.westX) / width
+    val v0 = (tileY.toDouble() / dimension - bounds.northY) / height
+    val du = 1.0 / dimension / width
+    val dv = 1.0 / dimension / height
+    val topLeft = corners[0]
+    val east = corners[1] - topLeft
+    val south = corners[3] - topLeft
+    return MercatorDrapeTileAffine(topLeft + east * u0 + south * v0, east * du, south * dv)
+}
 
 /** Composes the radius and camera-relative subtraction in Double, then narrows once. */
 internal fun composeDrapeUnitSphereToCameraRelative(camera: ResolvedGlobeCamera): FloatArray {
@@ -516,6 +580,11 @@ internal fun drapeGeometry(
     if (parts.isEmpty()) return DrapedGeometry(outputBuffer = 0, parts = emptyList())
     val requiredBytes = parts.sumOf { it.second.nodeCount.toLong() * DRAPED_VERTEX_STRIDE_BYTES }
     if (requiredBytes > Int.MAX_VALUE) return null
+    val mercatorCorners = if (camera is ResolvedMercatorCamera) {
+        val resolved = resolveGeometry(geometry, camera)
+        if (resolved !is SpatialOutcome.Success) return null
+        resolved.value.cornersClockwiseFromTopLeft
+    } else null
     val output = cache.output(binding, requiredBytes.toInt())
     binding.useProgram(program.program)
     bindGroundElevationFrame(binding, program.elevation, dem)
@@ -530,15 +599,6 @@ internal fun drapeGeometry(
             )
         }
         is ResolvedMercatorCamera -> {
-            val resolved = resolveGeometry(geometry, camera)
-            if (resolved !is SpatialOutcome.Success) return null
-            val corners = resolved.value.cornersClockwiseFromTopLeft
-            val topLeft = corners[0]
-            val east = corners[1] - topLeft
-            val south = corners[3] - topLeft
-            binding.uniform3f(program.topLeft, topLeft.x.toFloat(), topLeft.y.toFloat(), topLeft.z.toFloat())
-            binding.uniform3f(program.east, east.x.toFloat(), east.y.toFloat(), east.z.toFloat())
-            binding.uniform3f(program.south, south.x.toFloat(), south.y.toFloat(), south.z.toFloat())
             binding.uniform1f(program.elevationScale, (camera.worldSizeLogicalPixels / WORLD_CIRCUMFERENCE_METRES).toFloat())
         }
     }
@@ -557,11 +617,18 @@ internal fun drapeGeometry(
                 binding.uniform4f(program.tileEdges, edges[0], edges[1], edges[2], edges[3])
             }
             is ResolvedMercatorCamera -> {
+                val affine = mercatorDrapeTileAffine(
+                    bounds, checkNotNull(mercatorCorners), tile.instance.lod, tile.instance.unwrappedX, tile.instance.tileY,
+                )
+                binding.uniform3f(program.tileOrigin, affine.origin.x.toFloat(), affine.origin.y.toFloat(), affine.origin.z.toFloat())
+                binding.uniform3f(program.tileEast, affine.east.x.toFloat(), affine.east.y.toFloat(), affine.east.z.toFloat())
+                binding.uniform3f(program.tileSouth, affine.south.x.toFloat(), affine.south.y.toFloat(), affine.south.z.toFloat())
                 val edges = mercatorTileYEdges(tile.instance.lod, tile.instance.tileY)
                 binding.uniform2f(program.mercatorY, edges[0], edges[1])
             }
         }
         val size = mesh.nodeCount * DRAPED_VERTEX_STRIDE_BYTES
+        cache.bindFeedback(binding)
         binding.bindBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, output, offset, size)
         binding.beginTransformFeedback(GL_POINTS)
         try {
@@ -594,7 +661,9 @@ internal fun drapeProgramSelfCheckError(
     binding: GlBinding,
     program: GeometryDrapeProgram,
     globe: Boolean,
+    cache: GeometryDrapeCache,
 ): Double? {
+    cache.bindFeedback(binding)
     val nodes = floatArrayOf(
         0f, 0f, 0f, 0f,
         1f, 0f, 1f, 0f,
@@ -637,6 +706,7 @@ internal fun drapeProgramSelfCheckError(
         binding.bufferData(GL_TRANSFORM_FEEDBACK_BUFFER, outputBytes, null, GL_DYNAMIC_DRAW)
 
         fun capture(): FloatArray? {
+            cache.bindFeedback(binding)
             binding.bindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, names[1])
             binding.enable(GL_RASTERIZER_DISCARD)
             binding.beginTransformFeedback(GL_POINTS)
@@ -689,15 +759,15 @@ internal fun drapeProgramSelfCheckError(
             val topLeft = doubleArrayOf(-300.0, 200.0, 5.0)
             val east = doubleArrayOf(600.0, 10.0, 0.0)
             val south = doubleArrayOf(-20.0, -400.0, 0.0)
-            binding.uniform3f(program.topLeft, topLeft[0].toFloat(), topLeft[1].toFloat(), topLeft[2].toFloat())
-            binding.uniform3f(program.east, east[0].toFloat(), east[1].toFloat(), east[2].toFloat())
-            binding.uniform3f(program.south, south[0].toFloat(), south[1].toFloat(), south[2].toFloat())
+            binding.uniform3f(program.tileOrigin, topLeft[0].toFloat(), topLeft[1].toFloat(), topLeft[2].toFloat())
+            binding.uniform3f(program.tileEast, east[0].toFloat(), east[1].toFloat(), east[2].toFloat())
+            binding.uniform3f(program.tileSouth, south[0].toFloat(), south[1].toFloat(), south[2].toFloat())
             binding.uniform2f(program.mercatorY, 0.3f, 0.31f)
             binding.uniform1f(program.elevationScale, 1f)
             error(capture()) { node ->
-                val u = nodes[node * 4 + 2].toDouble()
-                val v = nodes[node * 4 + 3].toDouble()
-                DoubleArray(3) { axis -> topLeft[axis] + east[axis] * u + south[axis] * v }
+                val gx = nodes[node * 4].toDouble()
+                val gy = nodes[node * 4 + 1].toDouble()
+                DoubleArray(3) { axis -> topLeft[axis] + east[axis] * gx + south[axis] * gy }
             }
         }
     } finally {

@@ -42,6 +42,7 @@ internal data class GlStateSnapshot(
     val pixelUnpackBuffer: Int,
     val uniformBuffer: Int,
     val indexedUniformBuffer: Int,
+    val transformFeedback: Int,
     val transformFeedbackBuffer: Int,
     val indexedTransformFeedbackBuffer: Int,
     /**
@@ -110,9 +111,10 @@ internal data class GlStateSnapshot(
  * now started writing. `glGetIntegeri_v` is the query [GL_UNIFORM_BUFFER_BINDING]'s indexed form
  * needs, the same way [getIntegerv] answers the plain form.
  *
- * Transform feedback uses only the default object and indexed buffer binding 0. Its generic and
- * indexed buffer bindings are captured independently for the same reason as the uniform buffer,
- * along with the rasterizer-discard enable used while capturing vertices.
+ * Transform feedback uses a RenG-owned object and indexed buffer binding 0. The host's object,
+ * generic and indexed buffer bindings are captured independently, along with the rasterizer-discard
+ * enable used while capturing vertices. Indexed bindings belong to the object, so restore must bind
+ * the host object before restoring its slot 0.
  */
 internal fun captureGlState(
     binding: GlBinding,
@@ -129,6 +131,11 @@ internal fun captureGlState(
         pixelUnpackBuffer = binding.integer(GL_PIXEL_UNPACK_BUFFER_BINDING),
         uniformBuffer = binding.integer(GL_UNIFORM_BUFFER_BINDING),
         indexedUniformBuffer = binding.integeri(GL_UNIFORM_BUFFER_BINDING, RENG_JOINT_UNIFORM_BINDING_POINT),
+        transformFeedback = if (profile.supportsTransformFeedbackObjects) {
+            binding.integer(GL_TRANSFORM_FEEDBACK_BINDING)
+        } else {
+            NO_TRANSFORM_FEEDBACK_OBJECTS
+        },
         transformFeedbackBuffer = binding.integer(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING),
         indexedTransformFeedbackBuffer = binding.integeri(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, 0),
         indexedTransformFeedbackStart = binding.integeri(GL_TRANSFORM_FEEDBACK_BUFFER_START, 0),
@@ -223,6 +230,10 @@ internal fun restoreGlState(binding: GlBinding, snapshot: GlStateSnapshot) {
     binding.bindBuffer(GL_PIXEL_UNPACK_BUFFER, snapshot.pixelUnpackBuffer)
     binding.bindBufferBase(GL_UNIFORM_BUFFER, RENG_JOINT_UNIFORM_BINDING_POINT, snapshot.indexedUniformBuffer)
     binding.bindBuffer(GL_UNIFORM_BUFFER, snapshot.uniformBuffer)
+    // Indexed feedback bindings belong to the object: restore the host's object before its slot 0.
+    if (snapshot.transformFeedback != NO_TRANSFORM_FEEDBACK_OBJECTS) {
+        binding.bindTransformFeedback(GL_TRANSFORM_FEEDBACK, snapshot.transformFeedback)
+    }
     // A host's glBindBufferRange comes back as a range, not as the whole buffer (Skia and other hosts
     // share this context).
     if (snapshot.indexedTransformFeedbackBuffer != 0 && snapshot.indexedTransformFeedbackSize > 0) {
@@ -343,3 +354,6 @@ internal fun establishUnpackState(binding: GlBinding) {
     binding.pixelStorei(GL_UNPACK_SKIP_PIXELS, 0)
     binding.bindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
 }
+
+/** [GlStateSnapshot.transformFeedback] on a context without transform-feedback objects. */
+internal const val NO_TRANSFORM_FEEDBACK_OBJECTS: Int = -1

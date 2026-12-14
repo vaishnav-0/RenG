@@ -30,6 +30,7 @@ import platform.OpenGL3.glBindFramebuffer
 import platform.OpenGL3.glBindRenderbuffer
 import platform.OpenGL3.glBindSampler
 import platform.OpenGL3.glBindTexture
+import platform.OpenGL3.glBindTransformFeedback
 import platform.OpenGL3.glBindVertexArray
 import platform.OpenGL3.glBlendColor
 import platform.OpenGL3.glBlendEquationSeparate
@@ -54,6 +55,7 @@ import platform.OpenGL3.glDeleteRenderbuffers
 import platform.OpenGL3.glDeleteSamplers
 import platform.OpenGL3.glDeleteShader
 import platform.OpenGL3.glDeleteTextures
+import platform.OpenGL3.glDeleteTransformFeedbacks
 import platform.OpenGL3.glDeleteVertexArrays
 import platform.OpenGL3.glDepthFunc
 import platform.OpenGL3.glDepthMask
@@ -75,6 +77,7 @@ import platform.OpenGL3.glGenFramebuffers
 import platform.OpenGL3.glGenRenderbuffers
 import platform.OpenGL3.glGenSamplers
 import platform.OpenGL3.glGenTextures
+import platform.OpenGL3.glGenTransformFeedbacks
 import platform.OpenGL3.glGenVertexArrays
 import platform.OpenGL3.glGenerateMipmap
 import platform.OpenGL3.glGetAttribLocation
@@ -384,6 +387,22 @@ internal object MacosGlBinding : GlBinding {
                 program.toUInt(), varyings.size, allocArrayOf(varyings.map { it.cstr.ptr }), bufferMode.toUInt(),
             )
         }
+    }
+
+    override fun genTransformFeedbacks(count: Int, out: IntArray) {
+        require(out.size >= count) { "glGenTransformFeedbacks needs room for $count names" }
+        if (count == 0) return
+        out.usePinned { pinned -> glGenTransformFeedbacks(count, pinned.addressOf(0).reinterpret<UIntVar>()) }
+    }
+
+    override fun deleteTransformFeedbacks(count: Int, names: IntArray) {
+        require(names.size >= count) { "glDeleteTransformFeedbacks needs room for $count names" }
+        if (count == 0) return
+        names.usePinned { pinned -> glDeleteTransformFeedbacks(count, pinned.addressOf(0).reinterpret<UIntVar>()) }
+    }
+
+    override fun bindTransformFeedback(target: Int, id: Int) {
+        glBindTransformFeedback(target.toUInt(), id.toUInt())
     }
 
     override fun beginTransformFeedback(primitiveMode: Int) {

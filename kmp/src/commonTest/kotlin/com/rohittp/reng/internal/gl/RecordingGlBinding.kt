@@ -301,6 +301,17 @@ internal class RecordingGlBinding : GlBinding {
         log += "transformFeedbackVaryings($program,${varyings.joinToString(",")},${hex(bufferMode)})"
     }
 
+    override fun genTransformFeedbacks(count: Int, out: IntArray) = generate("genTransformFeedbacks", count, out)
+
+    override fun bindTransformFeedback(target: Int, id: Int) {
+        log += "bindTransformFeedback(${hex(target)},$id)"
+    }
+
+    override fun deleteTransformFeedbacks(count: Int, names: IntArray) {
+        log += "deleteTransformFeedbacks($count)"
+        deletedNames += names.take(count)
+    }
+
     override fun beginTransformFeedback(primitiveMode: Int) {
         log += "beginTransformFeedback(${hex(primitiveMode)})"
     }

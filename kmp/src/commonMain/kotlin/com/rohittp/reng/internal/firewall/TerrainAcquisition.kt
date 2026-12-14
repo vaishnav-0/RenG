@@ -10,14 +10,13 @@ import com.rohittp.reng.internal.terrain.DemEncoding
 import com.rohittp.reng.internal.terrain.DemTexels
 import com.rohittp.reng.internal.terrain.DemTileCoordinate
 import com.rohittp.reng.internal.terrain.demTexelsOf
+import com.rohittp.reng.internal.thread.PlatformLock
 import com.rohittp.rentile.DemTileContent
 import com.rohittp.rentile.GroundRadianceDescriptor
 import com.rohittp.rentile.PreparedStyle
 import com.rohittp.rentile.TerrainDemEncoding
 import com.rohittp.rentile.TerrainSourceDescriptor
 import com.rohittp.rentile.TileId
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * Cycle C's task 20, finally: the style's terrain descriptor, its ground radiance, and the DEM tiles for
@@ -79,6 +78,11 @@ internal class TerrainAcquisition(
     decodedDemCapacityBytes: Long = 48L * 1024 * 1024,
 ) {
     private val decodedDemTexels = DecodedDemTexels(decodedDemCapacityBytes)
+
+    /** Terminal renderer close releases CPU texels; context loss deliberately keeps them. */
+    fun close() = decodedDemTexels.clear()
+
+    internal val decodedDemTexelCount: Int get() = decodedDemTexels.size
 
     /**
      * The `terrain` source, once RenG and the engine have been confirmed to mean the same one.
@@ -224,13 +228,17 @@ internal class DecodedDemTexels(private val capacityBytes: Long) {
         require(capacityBytes >= 0L)
     }
 
-    private val mutex = Mutex()
+    private val lock = PlatformLock()
     private val entries = LinkedHashMap<String, DemTexels>()
     private var sizeBytes = 0L
+    private var closed = false
 
-    suspend fun snapshot(): Map<String, DemTexels> = mutex.withLock { LinkedHashMap(entries) }
+    internal val size: Int get() = lock.withLock { entries.size }
 
-    suspend fun recordUse(texels: Iterable<DemTexels>) = mutex.withLock {
+    suspend fun snapshot(): Map<String, DemTexels> = lock.withLock { LinkedHashMap(entries) }
+
+    suspend fun recordUse(texels: Iterable<DemTexels>) = lock.withLock {
+        if (closed) return@withLock
         texels.forEach { texel ->
             entries.remove(texel.contentDigest)?.let { sizeBytes -= byteCount(it) }
             entries[texel.contentDigest] = texel
@@ -240,6 +248,13 @@ internal class DecodedDemTexels(private val capacityBytes: Long) {
                 sizeBytes -= byteCount(entries.remove(eldest)!!)
             }
         }
+    }
+
+    /** A preparation finishing after close must never repopulate this cache. */
+    fun clear() = lock.withLock {
+        closed = true
+        entries.clear()
+        sizeBytes = 0L
     }
 
     private fun byteCount(texels: DemTexels): Long =

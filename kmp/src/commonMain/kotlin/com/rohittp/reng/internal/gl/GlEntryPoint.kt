@@ -115,4 +115,8 @@ internal enum class GlEntryPoint(internal val cName: String) {
     // The transform-feedback self-check's readback. Appended for the same ordinal stability.
     MAP_BUFFER_RANGE("glMapBufferRange"),
     UNMAP_BUFFER("glUnmapBuffer"),
+    // RenG-owned capture objects. Appended to preserve every existing function-table ordinal.
+    GEN_TRANSFORM_FEEDBACKS("glGenTransformFeedbacks"),
+    BIND_TRANSFORM_FEEDBACK("glBindTransformFeedback"),
+    DELETE_TRANSFORM_FEEDBACKS("glDeleteTransformFeedbacks"),
 }

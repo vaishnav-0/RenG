@@ -46,8 +46,11 @@ buffer, offsets and part index buffers, and use the same consumer-value replay a
   `globeMetresToLogicalPixels(R) / R` value. The CPU composes
   `globeFixedToCameraRelative * scale(R)` in Double and narrows the one matrix once. Radius is never
   introduced as a separate Float uniform.
-- Mercator evaluates `flat = topLeft + eastEdge * u + southEdge * v` from the resolved coplanar quad.
-  The CPU computes the corner and edge vectors in Double and narrows once. Its rise is
+- Mercator positions use the tile-local grid, not the geometry-wide Float UV. Per part, the CPU
+  derives `tileOrigin = TL + E*u0 + S*v0`, `tileEast = E*du`, `tileSouth = S*dv` from the resolved
+  coplanar quad in Double, using the tile's unwrapped x. Only the uploaded uniforms narrow to Float;
+  the shader evaluates `tileOrigin + tileEast*gx + tileSouth*gy`. Geometry-wide UV remains the texture
+  coordinate. This retains adjacent lattice positions for world-spanning geometry at zoom 22. Its rise is
   `metres * worldSizeLogicalPixels / WORLD_CIRCUMFERENCE_METRES * cosh(PI * (1 - 2*y))`, with `y` mixed
   from `mercatorTileYEdges` at `gy`.
 - Each part binds exactly its ground tile's `GroundTileDem` and the frame's `GroundDemUniforms` through
@@ -73,8 +76,14 @@ part output offsets are multiples of 20 and therefore satisfy feedback's four-by
 
 Programs use distinct internal pipeline roles and `GlProgramCache`, with the existing shader compiler's
 feedback-varying seam. As with the ground's own grids, the renderer directly owns these internal
-buffers. Close deletes meshes, outputs, the input VAO and programs; declared context loss forgets their
-names without issuing deletes, then allows recreation in the replacement context.
+buffers. Close deletes meshes, outputs, the input VAO, the context's lazily created transform-feedback
+object and programs; declared context loss forgets their names without issuing deletes, then allows
+recreation in the replacement context.
+
+Decoded DEM texels are CPU state and survive context loss. Terminal renderer close clears that cache
+and prevents a preparation completing later from retaining texels again. Snapshots held by in-flight
+readers retain their own references. Its short critical sections use the renderer's synchronous
+`PlatformLock`, so close and acquisition serialize without a suspending close.
 
 ## Mixed LODs
 
@@ -105,8 +114,11 @@ The drape never fails the terrain frame. Its phase first drains the frame's own 
 earlier step is kept for `drawFrame` to report as before (`GlFrameContent.drainedOwnError`, since a flag
 cannot be pushed back), and that frame drapes on the CPU. A flag raised by the feedback pass itself, such
 as `GL_OUT_OF_MEMORY` growing an output buffer, drops the frame's captures, so every geometry draws on its
-CPU drape. The next frame tries the GPU again; the program is not refused. A suite case injects that
-error and checks the frame draws, matches the CPU drape, and the next frame is back on the GPU.
+CPU drape. Abandonment deletes the output pool and meshes uploaded during that frame, removing their
+claimed capacities and cache charges; earlier meshes remain cached. The next frame allocates again and
+tries the GPU; the program is not refused. Suite cases inject an error after feedback and at an output
+`bufferData` that leaves storage unallocated, check CPU fallback, and require the next frame to recover
+the full part set on the GPU.
 
 ### The self-check
 
@@ -121,8 +133,9 @@ So, once per program per context, right after linking, `drapeProgramSelfCheckErr
 lattice nodes into a 1x1 framebuffer of its own (a draw needs a complete draw framebuffer even with
 rasterizer discard, and nothing has bound one when a program first links), reads them back through
 `GlBinding.readBufferFloats` (`glMapBufferRange`, two new roster entry points) and compares them with
-double-precision expectations: the unit sphere at two far-apart tiles for the globe, a known affine
-quad for Mercator. Texture coordinates must pass through bit-exact. A capture that is missing,
+double-precision expectations: the unit sphere at two far-apart tiles for the globe, a known
+tile-local affine for Mercator. The fourth node's grid differs from its UV, so position expectations
+follow the grid while texture coordinates must pass through bit-exact. A capture that is missing,
 misplaced, mispacked or non-finite refuses the program; a Mercator error above 1e-3 pixels refuses it.
 
 The self-check runs without a DEM (`hasDem = 0`), so it checks the capture, the projection and the
@@ -150,15 +163,30 @@ distinction is invisible there either way.
 
 ### Host state
 
-The Restore Set now restores a host's range at transform-feedback slot 0 (`GL_TRANSFORM_FEEDBACK_BUFFER_START`
-and `_SIZE`) with `glBindBufferRange`, not the whole buffer, because hosts such as Skia share the context.
-It still assumes the host has no transform feedback active or paused across a RenG call.
+Every capture, including the self-check, binds RenG's own transform-feedback object. An inactive host
+object therefore keeps its recorded capture count and indexed buffer state. The Restore Set captures
+`GL_TRANSFORM_FEEDBACK_BINDING` and rebinds the host's object **before** restoring its slot-0 range
+(`GL_TRANSFORM_FEEDBACK_BUFFER_START` and `_SIZE`) with `glBindBufferRange`, then restores the generic
+buffer binding. It still assumes the host has no transform feedback active or paused across a RenG call.
+Transform-feedback objects need ES 3.0, desktop GL 4.0 or `GL_ARB_transform_feedback2`, and RenG's desktop
+floor is 3.3; on a context without them (`RenderContextProfile.supportsTransformFeedbackObjects`) captures
+use the default object as before and the Restore Set neither queries nor restores the object binding.
+The GL roster appends `glGenTransformFeedbacks`, `glBindTransformFeedback`, and
+`glDeleteTransformFeedbacks` (99 to 102 entries), preserving existing Linux table ordinals.
 
 ## Tested
 
 `DrapeMeshTest` checks clipped lattices, the ground's fold order, exact geometry-corner UVs, one-cell
 geometry, whole tiles, per-tile UV continuity, antimeridian parts, absent overlap, unsigned-short
 limits and the five-float stride.
+
+`MercatorDrapeTileAffineTest` compares Double affines at all four tile corners, including unwrapped
+world copies, and checks that Float positions eight pixels apart at zoom 22 remain distinct where the
+old geometry-wide Float formula collapses them. `GeometryDrapeCacheTest` checks abandoned allocation
+recovery and feedback-object release versus context-loss forgetting. The conformance suite runs RenG's
+self-check with a host feedback object and range bound, checking the host range before and after restore;
+the snapshot unit test checks object-before-range-before-generic restore order. The decoded DEM cache
+unit test covers terminal clear and late recordings; the readback suite checks renderer close empties it.
 
 `GeometryDrapeReadbackSuite`, registered in `MacosGlConformanceTest`, uses the existing terrain-frame
 transport and triangular-ridge DEM in both projections. It compares solid-colour GPU and forced CPU

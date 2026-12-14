@@ -56,7 +56,7 @@ internal fun runGeometryDrapeReadbackSuite(
         }
     }
     fun render(mode: ProjectionMode, gpu: Boolean, flat: Boolean = false, outline: Boolean = false,
-               camera: Camera = DRAPE_CAMERA): BooleanArray {
+               camera: Camera = DRAPE_CAMERA, geometryCopies: Int = 1): BooleanArray {
         renderer.useGpuGeometryDrape = gpu
         observed.forceFlatDrape = flat
         transport.relief = DemRelief.RIDGE
@@ -69,7 +69,7 @@ internal fun runGeometryDrapeReadbackSuite(
         binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
         val plan = FramePlan(
             frameIndex = frameIndex++, camera = camera, projectionMode = mode, drawBasemap = true,
-            geometries = listOf(drapeReadbackGeometry(outline = outline)),
+            geometries = List(geometryCopies) { drapeReadbackGeometry(outline = outline) },
         )
         val frame = runBlocking { renderer.prepare(plan) }
         try {
@@ -166,6 +166,33 @@ internal fun runGeometryDrapeReadbackSuite(
                 }
             }
         }
+        case("host feedback object and range survive a GPU drape frame") {
+            fun integer(pname: Int) = IntArray(1).also { binding.getIntegerv(pname, it) }.single()
+            fun indexed(pname: Int) = IntArray(1).also { binding.getIntegeri_v(pname, 0, it) }.single()
+            val previousObject = integer(GL_TRANSFORM_FEEDBACK_BINDING)
+            val previousBuffer = integer(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING)
+            val hostObject = IntArray(1)
+            val hostBuffer = IntArray(1)
+            binding.genTransformFeedbacks(1, hostObject)
+            binding.genBuffers(1, hostBuffer)
+            try {
+                binding.bindTransformFeedback(GL_TRANSFORM_FEEDBACK, hostObject[0])
+                binding.bindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, hostBuffer[0])
+                binding.bufferData(GL_TRANSFORM_FEEDBACK_BUFFER, 1024, null, GL_DYNAMIC_DRAW)
+                binding.bindBufferRange(GL_TRANSFORM_FEEDBACK_BUFFER, 0, hostBuffer[0], 256, 128)
+                render(mode = ProjectionMode.MERCATOR, gpu = true)
+                assertTrue(renderer.geometryDrapePartsLastFrame > 0, "this frame must capture real drape parts")
+                assertEquals(hostObject[0], integer(GL_TRANSFORM_FEEDBACK_BINDING))
+                assertEquals(hostBuffer[0], indexed(GL_TRANSFORM_FEEDBACK_BUFFER_BINDING))
+                assertEquals(256, indexed(GL_TRANSFORM_FEEDBACK_BUFFER_START))
+                assertEquals(128, indexed(GL_TRANSFORM_FEEDBACK_BUFFER_SIZE))
+            } finally {
+                binding.bindTransformFeedback(GL_TRANSFORM_FEEDBACK, previousObject)
+                binding.bindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, previousBuffer)
+                binding.deleteTransformFeedbacks(1, hostObject)
+                binding.deleteBuffers(1, hostBuffer)
+            }
+        }
         // ADR 0117: the drape never fails the terrain frame. A GL error from its feedback pass drops
         // that frame's captures, the frame draws (it must not throw) on the CPU drape, and the next
         // frame drapes on the GPU again.
@@ -179,6 +206,27 @@ internal fun runGeometryDrapeReadbackSuite(
             assertEquals(0, cpu.indices.count { cpu[it] != failed[it] }, "the failed frame is the CPU drape")
             render(mode = ProjectionMode.MERCATOR, gpu = true)
             assertTrue(renderer.geometryDrapePartsLastFrame > 0, "the next frame drapes on the GPU again")
+        }
+        case("MERCATOR output allocation error falls back for one frame") {
+            render(mode = ProjectionMode.MERCATOR, gpu = true)
+            val fullPartCount = renderer.geometryDrapePartsLastFrame
+            assertTrue(fullPartCount > 0, "the fixture must first drape on the GPU")
+            val cpu = render(mode = ProjectionMode.MERCATOR, gpu = false, geometryCopies = 2)
+            val abandonedBefore = renderer.geometryDrapeAbandonedFrames
+            // All earlier frames draw one geometry. A second needs a new output pool slot, so this
+            // really reaches bufferData even when the first slot is already large enough.
+            observed.failNextOutputAllocation = true
+            val failed = render(mode = ProjectionMode.MERCATOR, gpu = true, geometryCopies = 2)
+            assertEquals(false, observed.failNextOutputAllocation, "the output allocation must be attempted")
+            assertEquals(abandonedBefore + 1, renderer.geometryDrapeAbandonedFrames)
+            assertEquals(0, renderer.geometryDrapePartsLastFrame)
+            assertEquals(0, cpu.indices.count { cpu[it] != failed[it] }, "allocation failure draws the CPU drape")
+            val allocationsBefore = observed.outputAllocations
+            val capturesBefore = observed.captures
+            render(mode = ProjectionMode.MERCATOR, gpu = true, geometryCopies = 2)
+            assertEquals(fullPartCount, renderer.geometryDrapePartsLastFrame, "the next frame recovers every part")
+            assertEquals(fullPartCount * 2, observed.captures - capturesBefore, "both geometries capture every part")
+            assertTrue(observed.outputAllocations > allocationsBefore, "failed storage must be allocated again")
         }
         // A pitched frame's ground mixes LODs (near tiles finer than far ones), the usual case in an
         // app; the drape must take it on the GPU, each part on its own tile's ground.
@@ -224,6 +272,12 @@ internal fun runGeometryDrapeReadbackSuite(
         // The real consumer uses aTexCoord for the outline, so the two-run check also exercises the
         // vec3/vec2 feedback layout at its 20-byte stride rather than position capture alone.
         assertEquals(GL_NO_ERROR, binding.getError(), "feedback and consumer draws must leave no GL error")
+        case("decoded DEM texels are released on close") {
+            val held = renderer.decodedDemTexelCount
+            assertTrue(held > 0, "the terrain fixture must retain decoded DEM texels")
+            renderer.close()
+            assertEquals(0, renderer.decodedDemTexelCount, "terminal close releases decoded DEM texels")
+        }
     } finally {
         renderer.close()
         binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
@@ -316,7 +370,22 @@ private class DrapeReadbackBinding(private val delegate: GlBinding) : GlBinding 
 
     /** Set to make the next feedback pass report `GL_OUT_OF_MEMORY`, as a driver short of memory would. */
     var failNextFeedback: Boolean = false
+    var failNextOutputAllocation: Boolean = false
+    var outputAllocations: Int = 0
+        private set
     private var injectedError: Int = GL_NO_ERROR
+    override fun bufferData(target: Int, size: Int, data: ByteArray?, usage: Int) {
+        if (target == GL_TRANSFORM_FEEDBACK_BUFFER && data == null && usage == GL_DYNAMIC_DRAW) {
+            outputAllocations += 1
+            if (failNextOutputAllocation) {
+                failNextOutputAllocation = false
+                injectedError = GL_OUT_OF_MEMORY
+                // A failed allocation leaves the buffer's existing storage unchanged.
+                return
+            }
+        }
+        delegate.bufferData(target, size, data, usage)
+    }
     override fun endTransformFeedback() {
         delegate.endTransformFeedback()
         if (failNextFeedback) {
