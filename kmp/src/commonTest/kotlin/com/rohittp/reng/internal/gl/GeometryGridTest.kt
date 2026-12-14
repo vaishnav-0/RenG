@@ -246,6 +246,58 @@ class GeometryGridTest {
         )
     }
 
+    /**
+     * Stopping the culling test under a cell the footprint wholly contains changes no grid: every vertex and
+     * index is identical to testing every cell, across tilted lenses, both hemispheres, the limb and the Mercator
+     * edge. A shortcut that admitted one cell too many (a containment test that said yes too readily) would add
+     * triangles to the culled band; one that admitted too few cannot happen, since it only ever skips tests.
+     */
+    @Test
+    fun skippingTheTestUnderAWhollyVisibleCellChangesNoGrid() {
+        val geometries = listOf(
+            bandGeometry(),
+            curvedGeometry(),
+            Geometry(Vector3(85.0511287798066, 19.0, 0.0), Vector3(41.0, 191.0, 0.0), minimalGeometryShaderPair()),
+            Geometry(Vector3(-10.0, 100.0, 0.0), Vector3(-50.0, 180.0, 0.0), minimalGeometryShaderPair()),
+        )
+        var compared = 0
+        for (zoom in listOf(0.0, 1.5, 3.0, 4.5)) {
+            for (latitude in listOf(-40.0, 0.0, 62.0)) {
+                for (pitch in listOf(0.0, 45.0, 60.0)) {
+                    val camera = (
+                        resolveGlobeCamera(
+                            camera = Camera(
+                                latitude = latitude,
+                                unwrappedLongitude = 95.0,
+                                zoom = zoom,
+                                bearing = 20.0,
+                                pitch = pitch,
+                                verticalFieldOfViewDegrees = 60.0,
+                            ),
+                            outputPixelSize = OutputPixelSize(width = 1080, height = 608),
+                        ) as SpatialOutcome.Success
+                        ).value
+                    for (geometry in geometries) {
+                        for (cells in listOf(16, 128)) {
+                            val fast = geometryGrid(geometry, camera, cellsPerSide = cells)
+                            val slow = geometryGrid(geometry, camera, cellsPerSide = cells, skipsCullingInsideTheFootprint = false)
+                            fast as SpatialOutcome.Success
+                            slow as SpatialOutcome.Success
+                            assertTrue(
+                                fast.value.interleavedVertices.contentEquals(slow.value.interleavedVertices) &&
+                                    fast.value.triangleIndices.contentEquals(slow.value.triangleIndices),
+                                "zoom $zoom latitude $latitude pitch $pitch cells $cells: " +
+                                    "${fast.value.triangleCount} triangles against ${slow.value.triangleCount}",
+                            )
+                            compared++
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(4 * 3 * 3 * 4 * 2, compared)
+    }
+
     /** Nothing behind the planet is paid for at all. */
     @Test
     fun aGeometryOnTheFarSideOfThePlanetCostsNothing() {

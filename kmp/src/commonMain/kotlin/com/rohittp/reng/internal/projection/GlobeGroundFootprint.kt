@@ -106,6 +106,34 @@ internal class GlobeGroundFootprint internal constructor(
     ): Boolean = mayAdmit(mercatorCell(minimumX, maximumX, minimumY, maximumY))
 
     /**
+     * Whether every point of the Mercator cell `[minimumX, maximumX] x [minimumY, maximumY]` lies inside
+     * every half-space: the cell is wholly visible, so every cell inside it is admitted by
+     * [mayAdmitMercatorCell] too, and a quadtree descent may stop testing below it.
+     *
+     * Exact, from the same closed form: a linear functional's minimum over the rectangle is minus the
+     * maximum of its negation. A sub-cell's maximum is at least the parent's minimum, which is at least
+     * the offset, so the shortcut admits exactly the cells the per-cell test would.
+     */
+    fun containsMercatorCell(
+        minimumX: Double,
+        maximumX: Double,
+        minimumY: Double,
+        maximumY: Double,
+    ): Boolean {
+        val cell = mercatorCell(minimumX, maximumX, minimumY, maximumY)
+        return cameraHalfSpaces.all { halfSpace ->
+            val minimum = -maximumOverSphericalRectangle(
+                normal = DoubleVector3(-halfSpace.normal.x, -halfSpace.normal.y, -halfSpace.normal.z),
+                latitudeCentre = cell.latitudeCentre,
+                latitudeHalfWidth = cell.latitudeHalfWidth,
+                longitudeCentre = cell.longitudeCentre,
+                longitudeHalfWidth = cell.longitudeHalfWidth,
+            )
+            minimum >= halfSpace.offset
+        }
+    }
+
+    /**
      * Whether the Mercator cell `[minimumX, maximumX] x [minimumY, maximumY]` shows any visible
      * ground — the exact question, decided rather than sampled.
      *

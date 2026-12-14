@@ -367,6 +367,8 @@ internal fun geometryGrid(
     camera: ResolvedGlobeCamera,
     cellsPerSide: Int = geometryCellsPerSide(geometry, camera),
     drape: GroundDrape? = null,
+    /** False tests every cell of the descent, for the test that the shortcut changes no grid. */
+    skipsCullingInsideTheFootprint: Boolean = true,
 ): SpatialOutcome<GeometryGrid> {
     val boundsOutcome = validatedGeometryMercatorBounds(geometry)
     if (boundsOutcome is SpatialOutcome.Failure) return boundsOutcome
@@ -392,6 +394,20 @@ internal fun geometryGrid(
                 minimumY = lerp(bounds.northY, bounds.southY, northV).coerceIn(bounds.northY, bounds.southY),
                 maximumY = lerp(bounds.northY, bounds.southY, southV).coerceIn(bounds.northY, bounds.southY),
             )
+        },
+        // A cell wholly inside the footprint admits every cell under it, so the descent stops testing there:
+        // the per-cell trigonometry is then paid along the visible edge rather than over the visible area.
+        containsCell = if (skipsCullingInsideTheFootprint) {
+            { westU, eastU, northV, southV ->
+                footprint.containsMercatorCell(
+                    minimumX = lerp(bounds.westX, bounds.eastX, westU),
+                    maximumX = lerp(bounds.westX, bounds.eastX, eastU),
+                    minimumY = lerp(bounds.northY, bounds.southY, northV).coerceIn(bounds.northY, bounds.southY),
+                    maximumY = lerp(bounds.northY, bounds.southY, southV).coerceIn(bounds.northY, bounds.southY),
+                )
+            }
+        } else {
+            null
         },
         nodePosition = { u, v ->
             val mercatorX = lerp(bounds.westX, bounds.eastX, u)
@@ -519,6 +535,11 @@ private fun assembleGeometryGrid(
     admitsCell: (Double, Double, Double, Double) -> Boolean,
     nodePosition: (Double, Double) -> SpatialOutcome<DoubleVector3>,
     foldsOnTheGroundsDiagonal: Boolean = false,
+    /**
+     * Whether an admitted cell is wholly visible, so that every cell under it is admitted without asking
+     * [admitsCell]; null asks it of every cell.
+     */
+    containsCell: ((Double, Double, Double, Double) -> Boolean)? = null,
 ): SpatialOutcome<GeometryGrid> {
     require(cellsPerSide >= 1 && cellsPerSide <= MAXIMUM_GLOBE_GROUND_CELLS_PER_TILE_SIDE) {
         "a geometry grid needs between one and $MAXIMUM_GLOBE_GROUND_CELLS_PER_TILE_SIDE cells a side"
@@ -528,14 +549,20 @@ private fun assembleGeometryGrid(
     }
 
     val nodesPerSide = cellsPerSide + 1
-    val vertices = ArrayList<Float>(nodesPerSide * nodesPerSide * GEOMETRY_VERTEX_COMPONENT_COUNT)
-    val indices = ArrayList<Short>(cellsPerSide * cellsPerSide * 6)
-    val emitted = HashMap<Int, Int>()
+    // Primitive and growable: boxed `ArrayList<Float>`, `ArrayList<Short>` and `HashMap<Int, Int>` allocated an
+    // object per component, index and node on every frame, which on a phone was most of the garbage a globe
+    // frame made (measured 2026-12-14, OnePlus 12).
+    var vertices = FloatArray(minOf(nodesPerSide * nodesPerSide, INITIAL_GRID_NODES) * GEOMETRY_VERTEX_COMPONENT_COUNT)
+    var vertexCount = 0
+    var indices = ShortArray(minOf(cellsPerSide * cellsPerSide, INITIAL_GRID_NODES) * 6)
+    var indexCount = 0
+    val emitted = IntArray(nodesPerSide * nodesPerSide) { -1 }
     var failure: SpatialOutcome.Failure? = null
 
     fun node(column: Int, row: Int): Int {
         val key = row * nodesPerSide + column
-        emitted[key]?.let { return it }
+        val known = emitted[key]
+        if (known >= 0) return known
         val u = column.toDouble() / cellsPerSide.toDouble()
         val v = row.toDouble() / cellsPerSide.toDouble()
         val position = when (val outcome = nodePosition(u, v)) {
@@ -545,14 +572,20 @@ private fun assembleGeometryGrid(
             }
             is SpatialOutcome.Success -> outcome.value
         }
-        val index = vertices.size / GEOMETRY_VERTEX_COMPONENT_COUNT
-        vertices += position.x.toFloat()
-        vertices += position.y.toFloat()
-        vertices += position.z.toFloat()
-        vertices += u.toFloat()
-        vertices += v.toFloat()
+        val index = vertexCount / GEOMETRY_VERTEX_COMPONENT_COUNT
+        if (vertexCount + GEOMETRY_VERTEX_COMPONENT_COUNT > vertices.size) vertices = vertices.copyOf(vertices.size * 2)
+        vertices[vertexCount++] = position.x.toFloat()
+        vertices[vertexCount++] = position.y.toFloat()
+        vertices[vertexCount++] = position.z.toFloat()
+        vertices[vertexCount++] = u.toFloat()
+        vertices[vertexCount++] = v.toFloat()
         emitted[key] = index
         return index
+    }
+
+    fun index(value: Int) {
+        if (indexCount == indices.size) indices = indices.copyOf(indices.size * 2)
+        indices[indexCount++] = value.toShort()
     }
 
     fun emitCell(column: Int, row: Int) {
@@ -562,49 +595,50 @@ private fun assembleGeometryGrid(
         val southEast = node(column + 1, row + 1)
         if (failure != null) return
         if (foldsOnTheGroundsDiagonal) {
-            indices += northWest.toShort()
-            indices += southWest.toShort()
-            indices += northEast.toShort()
-            indices += northEast.toShort()
-            indices += southWest.toShort()
-            indices += southEast.toShort()
+            index(northWest)
+            index(southWest)
+            index(northEast)
+            index(northEast)
+            index(southWest)
+            index(southEast)
         } else {
-            indices += northWest.toShort()
-            indices += southWest.toShort()
-            indices += southEast.toShort()
-            indices += northWest.toShort()
-            indices += southEast.toShort()
-            indices += northEast.toShort()
+            index(northWest)
+            index(southWest)
+            index(southEast)
+            index(northWest)
+            index(southEast)
+            index(northEast)
         }
     }
 
-    fun descend(level: Int, column: Int, row: Int) {
+    fun descend(level: Int, column: Int, row: Int, inside: Boolean) {
         if (failure != null) return
         val cellsAtLevel = 1 shl level
         val west = column.toDouble() / cellsAtLevel.toDouble()
         val east = (column + 1).toDouble() / cellsAtLevel.toDouble()
         val north = row.toDouble() / cellsAtLevel.toDouble()
         val south = (row + 1).toDouble() / cellsAtLevel.toDouble()
-        if (!admitsCell(west, east, north, south)) return
+        if (!inside && !admitsCell(west, east, north, south)) return
         if (cellsAtLevel == cellsPerSide) {
             emitCell(column, row)
             return
         }
+        val childrenInside = inside || containsCell?.invoke(west, east, north, south) == true
         for (childRow in 0..1) {
             for (childColumn in 0..1) {
-                descend(level + 1, column * 2 + childColumn, row * 2 + childRow)
+                descend(level + 1, column * 2 + childColumn, row * 2 + childRow, childrenInside)
             }
         }
     }
 
-    descend(0, 0, 0)
+    descend(0, 0, 0, inside = false)
     failure?.let { return it }
 
     return SpatialOutcome.Success(
         GeometryGrid(
             cellsPerSide = cellsPerSide,
-            interleavedVertices = FloatArray(vertices.size) { vertices[it] },
-            triangleIndices = ShortArray(indices.size) { indices[it] },
+            interleavedVertices = vertices.copyOf(vertexCount),
+            triangleIndices = indices.copyOf(indexCount),
         ),
     )
 }
@@ -671,6 +705,9 @@ private fun mercatorYSpan(geometry: Geometry): Double {
     ).y
     return south - north
 }
+
+/** Nodes a grid's arrays are first sized for; they double as a grid outgrows them. */
+private const val INITIAL_GRID_NODES: Int = 1024
 
 private fun lerp(start: Double, end: Double, t: Double): Double = start * (1.0 - t) + end * t
 
