@@ -19,6 +19,11 @@ public sealed interface RenderTarget {
 /** The largest `maximumReadAheadRasterisedTileBytes` accepted: 1 GiB (ADR 0077). */
 private const val MAXIMUM_READ_AHEAD_RASTERISED_TILE_BYTES: Long = 1024L * 1024L * 1024L
 
+private const val DEFAULT_MAXIMUM_DECODED_DEM_BYTES: Long = 48L * 1024L * 1024L
+
+/** The largest `maximumDecodedDemBytes` accepted: 1 GiB (ADR 0116). */
+private const val MAXIMUM_DECODED_DEM_BYTES: Long = 1024L * 1024L * 1024L
+
 /**
  * Everything a renderer is fixed by for its whole life: where it draws, what it draws through, and
  * the handful of options that are properties of the renderer rather than of any one [FramePlan].
@@ -44,6 +49,7 @@ public class RendererConfiguration(
     presentFailedTilesProvisionally: Boolean = false,
     additionalBasemapStyles: List<ResourceLocator> = emptyList(),
     extendGroundPastPoles: Boolean = false,
+    maximumDecodedDemBytes: Long = DEFAULT_MAXIMUM_DECODED_DEM_BYTES,
 ) {
     public val outputPixelSize: OutputPixelSize
     public val transport: Transport
@@ -144,6 +150,15 @@ public class RendererConfiguration(
     public val maximumReadAheadRasterisedTileBytes: Long
 
     /**
+     * Maximum bytes of decoded DEM texels kept across frames by content digest (ADR 0116), from `0`
+     * through 1 GiB (`1_073_741_824`); **48 MiB by default**.
+     *
+     * `0` keeps none: every frame decodes again, which is correct, just slower. Hosts on a small heap
+     * should fit this budget alongside their other CPU budgets to the heap available to the renderer.
+     */
+    public val maximumDecodedDemBytes: Long
+
+    /**
      * Whether a `prepare` may draw a basemap tile whose own imagery could not be downloaded from a resident
      * ancestor of that tile instead of failing; **off by default**, which fails the frame with
      * [RenGErrorCode.RESOURCE_UNAVAILABLE] at [PipelineStage.RESOURCE_LOOKUP] (ADR 0057, "A tile that
@@ -204,6 +219,9 @@ public class RendererConfiguration(
         require(maximumReadAheadRasterisedTileBytes in 0L..MAXIMUM_READ_AHEAD_RASTERISED_TILE_BYTES) {
             "maximumReadAheadRasterisedTileBytes must be within 0 through 1073741824"
         }
+        require(maximumDecodedDemBytes in 0L..MAXIMUM_DECODED_DEM_BYTES) {
+            "maximumDecodedDemBytes must be within 0 through 1073741824"
+        }
         require(basemapStyle != null || additionalBasemapStyles.isEmpty()) {
             "additionalBasemapStyles requires basemapStyle"
         }
@@ -226,6 +244,7 @@ public class RendererConfiguration(
         this.maximumConsumerPipelinesPerFrame = maximumConsumerPipelinesPerFrame
         this.maximumConcurrentTileRasterisations = maximumConcurrentTileRasterisations
         this.maximumReadAheadRasterisedTileBytes = maximumReadAheadRasterisedTileBytes
+        this.maximumDecodedDemBytes = maximumDecodedDemBytes
         this.presentFailedTilesProvisionally = presentFailedTilesProvisionally
         this.extendGroundPastPoles = extendGroundPastPoles
         this.additionalBasemapStyleSnapshot = ArrayList(additionalBasemapStyles)

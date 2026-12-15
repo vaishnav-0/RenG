@@ -330,11 +330,13 @@ internal class RenGRenderer(
      * Cycle C's task 20, reached at last: the frame's terrain descriptor and its DEM ring, acquired
      * across the firewall.
      *
-     * Constructed here rather than injected because it holds nothing -- it is a translation layer
-     * over [basemapEngineHost], which is the thing with state -- and because a renderer that never
-     * meets a `terrain` block never calls it.
+     * Constructed here because its decoded DEM cache belongs to this renderer and uses its configured
+     * budget (ADR 0116). A renderer that never meets a `terrain` block never calls it.
      */
-    private val terrainAcquisition: TerrainAcquisition = TerrainAcquisition(basemapEngineHost)
+    private val terrainAcquisition: TerrainAcquisition = TerrainAcquisition(
+        basemapEngineHost,
+        decodedDemCapacityBytes = configuration.maximumDecodedDemBytes,
+    )
 
     /** Decoded DEM digests retained between preparations. For tests. */
     internal val decodedDemTexelCount: Int get() = terrainAcquisition.decodedDemTexelCount

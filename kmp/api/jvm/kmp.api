@@ -840,8 +840,8 @@ public final class com/rohittp/reng/Renderer$DefaultImpls {
 }
 
 public final class com/rohittp/reng/RendererConfiguration {
-	public fun <init> (Lcom/rohittp/reng/OutputPixelSize;Lcom/rohittp/reng/Transport;Lcom/rohittp/reng/Store;Lcom/rohittp/reng/ResourceLocator;Lcom/rohittp/reng/ResourceLimits;IIILcom/rohittp/reng/DiagnosticSink;ZIIIJZLjava/util/List;Z)V
-	public synthetic fun <init> (Lcom/rohittp/reng/OutputPixelSize;Lcom/rohittp/reng/Transport;Lcom/rohittp/reng/Store;Lcom/rohittp/reng/ResourceLocator;Lcom/rohittp/reng/ResourceLimits;IIILcom/rohittp/reng/DiagnosticSink;ZIIIJZLjava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/rohittp/reng/OutputPixelSize;Lcom/rohittp/reng/Transport;Lcom/rohittp/reng/Store;Lcom/rohittp/reng/ResourceLocator;Lcom/rohittp/reng/ResourceLimits;IIILcom/rohittp/reng/DiagnosticSink;ZIIIJZLjava/util/List;ZJ)V
+	public synthetic fun <init> (Lcom/rohittp/reng/OutputPixelSize;Lcom/rohittp/reng/Transport;Lcom/rohittp/reng/Store;Lcom/rohittp/reng/ResourceLocator;Lcom/rohittp/reng/ResourceLimits;IIILcom/rohittp/reng/DiagnosticSink;ZIIIJZLjava/util/List;ZJILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAdditionalBasemapStyles ()Ljava/util/List;
 	public final fun getBasemapStyle ()Lcom/rohittp/reng/ResourceLocator;
 	public final fun getDiagnosticSink ()Lcom/rohittp/reng/DiagnosticSink;
@@ -851,6 +851,7 @@ public final class com/rohittp/reng/RendererConfiguration {
 	public final fun getMaximumConcurrentResourceOperations ()I
 	public final fun getMaximumConcurrentTileRasterisations ()I
 	public final fun getMaximumConsumerPipelinesPerFrame ()I
+	public final fun getMaximumDecodedDemBytes ()J
 	public final fun getMaximumPreparationBatchSize ()I
 	public final fun getMaximumReadAheadRasterisedTileBytes ()J
 	public final fun getOutputPixelSize ()Lcom/rohittp/reng/OutputPixelSize;

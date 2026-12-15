@@ -278,6 +278,33 @@ internal fun runGeometryDrapeReadbackSuite(
             renderer.close()
             assertEquals(0, renderer.decodedDemTexelCount, "terminal close releases decoded DEM texels")
         }
+        case("zero decoded DEM budget retains no texels") {
+            val uncached = createRenderer(
+                RendererConfiguration(
+                    outputPixelSize = OutputPixelSize(width = DRAPE_PIXELS, height = DRAPE_PIXELS),
+                    transport = transport,
+                    store = TerrainFrameStore(),
+                    basemapStyle = ResourceLocator(value = FINE_TERRAIN_STYLE_URL),
+                    maximumDecodedDemBytes = 0L,
+                ),
+                binding,
+                probe,
+            ) as RenGRenderer
+            try {
+                repeat(2) { index ->
+                    val frame = runBlocking {
+                        uncached.prepare(FramePlan(frameIndex = index.toLong(), camera = DRAPE_CAMERA))
+                    }
+                    try {
+                        assertEquals(0, uncached.decodedDemTexelCount, "a zero budget retains no decoded DEM texels")
+                    } finally {
+                        frame.close()
+                    }
+                }
+            } finally {
+                uncached.close()
+            }
+        }
     } finally {
         renderer.close()
         binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)

@@ -29,6 +29,12 @@ belongs outright to its caller; Rentile neither shares nor retains it. RenG pass
 `demTexelsOf(takeOwnership = true)` path to `DecodedImage.takeOwnership`. The default path still copies
 arrays supplied by callers that retain them. Encoded channels, row order and alpha remain unchanged.
 
+## Budget
+
+The cache is bounded by `RendererConfiguration.maximumDecodedDemBytes` (default 48 MiB), so hosts can fit
+it to their available heap alongside their other CPU budgets. An Android export with a 512 MiB Java heap
+limit ran out of memory while this cache held its full 48 MiB unaccounted for by the host.
+
 ## Considered
 
 - **Cache by style digest and tile id, and stop asking the engine.** The `proto/dem-memo-unsafe` prototype

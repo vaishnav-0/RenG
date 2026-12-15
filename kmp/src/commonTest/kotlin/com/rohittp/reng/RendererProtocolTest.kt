@@ -52,6 +52,25 @@ class RendererProtocolTest {
         assertEquals(false, defaults.terrainShading)
         assertEquals(64, defaults.maximumCachedConsumerPipelines)
         assertEquals(256, defaults.maximumConsumerPipelinesPerFrame)
+        assertEquals(48L * 1024L * 1024L, defaults.maximumDecodedDemBytes)
+    }
+
+    @Test
+    fun decodedDemBudgetAcceptsZeroThroughOneGibibyteAndRejectsValuesOutsideThatRange() {
+        fun configuration(bytes: Long) = RendererConfiguration(
+            outputPixelSize = OutputPixelSize(1, 1),
+            transport = Transport { error("test transport must not execute") },
+            store = TestStore(),
+            maximumDecodedDemBytes = bytes,
+        )
+
+        for (valid in listOf(0L, 1L, 1_073_741_824L)) {
+            assertEquals(valid, configuration(valid).maximumDecodedDemBytes)
+        }
+        for (invalid in listOf(-1L, 1_073_741_825L, Long.MIN_VALUE, Long.MAX_VALUE)) {
+            val failure = assertFailsWith<IllegalArgumentException>("$invalid") { configuration(invalid) }
+            assertEquals("maximumDecodedDemBytes must be within 0 through 1073741824", failure.message)
+        }
     }
 
     /**

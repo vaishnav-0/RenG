@@ -540,7 +540,7 @@ class TerrainAcquisitionTest {
     }
 
     @Test
-    fun cacheCapacityCountsPixelsRatherThanEntriesAndCanBeZero() = runTest {
+    fun cacheCapacityCountsPixelsRatherThanEntries() = runTest {
         val small = cachedTexels("small") // 4 bytes.
         val large = cachedTexels("large", tileSizePx = 2) // 16 bytes.
         val cache = DecodedDemTexels(capacityBytes = 16)
@@ -548,10 +548,16 @@ class TerrainAcquisitionTest {
         assertEquals(setOf("large"), cache.snapshot().keys)
         cache.recordUse(listOf(small))
         assertEquals(setOf("small"), cache.snapshot().keys)
+    }
 
-        val disabled = DecodedDemTexels(capacityBytes = 0)
-        disabled.recordUse(listOf(small))
-        assertTrue(disabled.snapshot().isEmpty())
+    @Test
+    fun zeroCapacityRetainsNoDecodedTexelsAcrossRecordings() = runTest {
+        val cache = DecodedDemTexels(capacityBytes = 0)
+        repeat(2) {
+            cache.recordUse(listOf(cachedTexels("small"), cachedTexels("large", tileSizePx = 2)))
+            assertEquals(0, cache.size)
+            assertTrue(cache.snapshot().isEmpty())
+        }
     }
 
     @Test
