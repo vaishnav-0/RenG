@@ -6,7 +6,7 @@ kotlinxCoroutines = "1.11.0"
 kotlinxSerialization = "1.9.0"
 lwjgl = "3.4.2"
 mavenPublish = "0.36.0"
-rentile = "0.19.0-local-perf1"
+rentile = "0.21.0-local-perf1"
 
 [libraries]
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
