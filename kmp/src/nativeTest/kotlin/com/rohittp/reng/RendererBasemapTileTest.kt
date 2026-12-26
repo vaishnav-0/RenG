@@ -360,6 +360,43 @@ class RendererBasemapTileTest {
     }
 
     @Test
+    fun aBudgetSetAtRuntimeAppliesToLaterFramesAndNullRestoresTheConfiguredOne() = runTest {
+        val sink = RecordingProvisionalSink()
+        // A preview that plays back under a budget of zero and pauses under none: the same renderer,
+        // configured without a limit, first defers what it can and then rasterises what it deferred.
+        val renderer = styleRenderer(TileTransport(), diagnosticSink = sink) as RenGRenderer
+        val target = renderer.mintRenderTarget(FramebufferName(0u))
+
+        val coarse = renderer.prepare(coarseBasemapPlan(frameIndex = 0L))
+        renderer.draw(coarse, target)
+        coarse.close()
+        val rasterisedForTheCoarseFrame = renderer.queryMetrics()[RenGMetricName.ENGINE_TILES_RENDERED]
+
+        renderer.setMaximumTilesRasterisedPerFrame(0)
+        val playing = renderer.prepare(basemapPlan(frameIndex = 1L))
+        renderer.draw(playing, target)
+        playing.close()
+        assertEquals(
+            rasterisedForTheCoarseFrame,
+            renderer.queryMetrics()[RenGMetricName.ENGINE_TILES_RENDERED],
+            "under the runtime budget of zero nothing with an ancestor is rasterised",
+        )
+        assertEquals(1, sink.provisional.size, "and the frame says it presented an ancestor")
+
+        renderer.setMaximumTilesRasterisedPerFrame(null)
+        val paused = renderer.prepare(basemapPlan(frameIndex = 2L))
+        renderer.draw(paused, target)
+        paused.close()
+        assertEquals(
+            rasterisedForTheCoarseFrame!! + 4L,
+            renderer.queryMetrics()[RenGMetricName.ENGINE_TILES_RENDERED],
+            "with the configured (unlimited) budget back, the deferred tiles are rasterised",
+        )
+        assertEquals(1, sink.provisional.size, "and that frame is not provisional")
+        assertFailsWith<IllegalArgumentException> { renderer.setMaximumTilesRasterisedPerFrame(-1) }
+    }
+
+    @Test
     fun anUnbudgetedFrameSaysNothingAndRasterisesEverything() = runTest {
         val sink = RecordingProvisionalSink()
         // The default is no limit, and with no limit nothing about ADR 0057 happens at all -- which

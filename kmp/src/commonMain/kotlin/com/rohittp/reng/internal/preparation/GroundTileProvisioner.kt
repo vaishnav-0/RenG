@@ -46,6 +46,10 @@ internal class GroundTileProvisioner(
     private val rawTileBudget: RawTileBudget,
     /** The read-ahead worker's rendered tiles, or `null` when that cache is disabled (ADR 0077). */
     private val renderedTileCache: RenderedTileCache?,
+    /** The budget [applyRasterisationBudget] applies: the configured one unless the consumer replaced it. */
+    private val maximumTilesRasterisedPerFrame: () -> Int = {
+        configuration.resourceLimits.maximumTilesRasterisedPerFrame
+    },
 ) {
     /**
      * Every tile this `prepareBatch` has already rasterised, or `null` outside one (ADR 0052).
@@ -505,7 +509,7 @@ internal class GroundTileProvisioner(
         missing: MutableList<CanonicalBasemapTile>,
         styleDigest: String,
     ) {
-        val budget = configuration.resourceLimits.maximumTilesRasterisedPerFrame
+        val budget = maximumTilesRasterisedPerFrame()
         if (missing.size <= budget) return
         val deferred = missing.drop(budget).filter { tile -> residentAncestorOf(styleDigest, tile) != null }
         if (deferred.isNotEmpty()) missing.removeAll(deferred.toSet())

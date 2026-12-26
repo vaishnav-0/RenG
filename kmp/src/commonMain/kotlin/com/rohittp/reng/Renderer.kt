@@ -385,6 +385,17 @@ public sealed interface Renderer : AutoCloseable {
     /** Unregisters [id], detaching an attached source on RenG's GL thread at the next [draw]. */
     public fun unregisterExternalSource(id: String): Unit
 
+    /**
+     * Replaces [ResourceLimits.maximumTilesRasterisedPerFrame] for every [prepare] that starts after
+     * this call, or restores the configured value when [tiles] is `null` (ADR 0057).
+     *
+     * For a consumer whose frames want different budgets at different times: a preview playing back
+     * may rasterise no tile that a resident ancestor can stand in for, and leave the rest to
+     * [readAhead], while a paused preview asks for every tile it shows, so a still frame ends up
+     * sharp. Thread-safe; a [prepare] already running keeps the value it started with.
+     */
+    public fun setMaximumTilesRasterisedPerFrame(tiles: Int?): Unit
+
     public fun draw(preparedFrame: PreparedFrame, renderTarget: RenderTarget): Unit
 
     /**
