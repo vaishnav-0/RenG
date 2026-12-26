@@ -4,6 +4,10 @@ import com.rohittp.reng.PreparedGroundInstance
 import com.rohittp.reng.PipelineStage
 import com.rohittp.reng.RGBA_BYTES_PER_PIXEL
 import com.rohittp.reng.RenGErrorCode
+import com.rohittp.reng.RenGException
+import com.rohittp.reng.internal.DiagnosticField
+import com.rohittp.reng.internal.failureContextDiagnostic
+import com.rohittp.reng.internal.renGFailure
 import com.rohittp.reng.RenGMetricName
 import com.rohittp.reng.RenGRenderPriority
 import com.rohittp.reng.RendererConfiguration
@@ -22,7 +26,6 @@ import com.rohittp.reng.internal.gl.GlObjectRegistry
 import com.rohittp.reng.internal.gl.GroundTileWindow
 import com.rohittp.reng.internal.gl.ancestorOf
 import com.rohittp.reng.internal.gl.windowWithin
-import com.rohittp.reng.internal.failure.FailureDescriptor
 import com.rohittp.reng.internal.failure.toException
 import com.rohittp.reng.internal.metrics.EngineMetricRecorder
 import com.rohittp.reng.internal.planning.BasemapTileInstance
@@ -303,10 +306,7 @@ internal class GroundTileProvisioner(
             // used when this budget is full. Refuse before asking a worker for bytes RenG is not
             // allowed to retain, rather than silently holding them outside the configured ceiling.
             if (prepared.offloaded != null && !renderFreshAsRaw) {
-                throw FailureDescriptor(
-                    code = RenGErrorCode.RESOURCE_LIMIT_EXCEEDED,
-                    stage = PipelineStage.RESOURCE_LOOKUP,
-                ).toException()
+                throw rawTileBudgetRefusal(missing.size)
             }
             val renderPriority = if (cache != null) RenGRenderPriority.URGENT else priority
             if (configuration.presentFailedTilesProvisionally && prepared.offloaded != null) {
@@ -462,6 +462,31 @@ internal class GroundTileProvisioner(
      * count, all of it known before the render call. Answering `false` costs the frame an encode and
      * a decode -- the behaviour of every release before ADR 0044 -- and never fails it.
      */
+    /**
+     * The refusal for fresh tiles that do not fit ADR 0044's raw budget when an external renderer
+     * supplies them (it can only return raw RGBA, so the encoded fallback does not exist). Raised at
+     * [PipelineStage.FRAME_PREPARATION] with the byte figures, the shape the failure allowlist admits
+     * for a preparation limit: the former `RESOURCE_LOOKUP` pair is not allowlisted, so its validator
+     * threw a bare `IllegalArgumentException` instead, which consumers read as a broken renderer and
+     * rebuilt the context for (2026-12-25, web preview, 3 of 6 plays).
+     */
+    private fun rawTileBudgetRefusal(freshTileCount: Int): RenGException {
+        val limit = configuration.resourceLimits.maximumInFlightRawBasemapTileBytes
+        val fresh = checkedRawTileBytes(freshTileCount) ?: Long.MAX_VALUE
+        val outstanding = rawTileBudget.outstandingBytes()
+        val requested = if (fresh > Long.MAX_VALUE - outstanding) Long.MAX_VALUE else outstanding + fresh
+        return renGFailure(
+            RenGErrorCode.RESOURCE_LIMIT_EXCEEDED,
+            PipelineStage.FRAME_PREPARATION,
+            failureContextDiagnostic(
+                stage = PipelineStage.FRAME_PREPARATION,
+                fieldName = DiagnosticField.PREPARED_FRAME_CPU_BYTES,
+                limit = limit,
+                actual = maxOf(requested, if (limit == Long.MAX_VALUE) limit else limit + 1),
+            ),
+        )
+    }
+
     internal fun checkedRawTileBytes(tileCount: Int): Long? {
         if (tileCount < 0) return null
         val side = basemapEngineHost.tileOutputSizePixels.toLong()
