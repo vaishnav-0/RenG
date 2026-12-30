@@ -24,6 +24,7 @@ import com.rohittp.reng.internal.cache.ResidentCache
 import com.rohittp.reng.internal.failure.FailureDescriptor
 import com.rohittp.reng.internal.failure.toException
 import com.rohittp.reng.internal.failureContextDiagnostic
+import com.rohittp.reng.internal.offloadedTileRenderFailure
 import com.rohittp.reng.internal.identity.CanonicalBytes
 import com.rohittp.reng.internal.identity.AcceleratedSha256
 import com.rohittp.reng.internal.identity.ResourceKeyDeriver
@@ -1053,20 +1054,10 @@ internal class BasemapEngineHost(
             val succeeded = attempts.mapNotNull { (it as? OffloadedTileAttempt.Succeeded)?.tile }
             val failed = attempts.mapNotNullTo(LinkedHashSet()) { (it as? OffloadedTileAttempt.Failed)?.tile }
             if (failed.isEmpty()) return BasemapTileRendering.Rendered(succeeded)
-            val first = failed.first()
-            val key = rememberedTileKey(styleDigest, first)
             return BasemapTileRendering.ColourUnavailable(
                 rendered = succeeded,
                 tiles = failed,
-                failure = FailureDescriptor(
-                    code = RenGErrorCode.RESOURCE_UNAVAILABLE,
-                    stage = PipelineStage.RESOURCE_LOOKUP,
-                    diagnostic = failureContextDiagnostic(
-                        stage = PipelineStage.RESOURCE_LOOKUP,
-                        resourceClass = key.resourceClass,
-                        resourceKey = key,
-                    ),
-                ).toException(),
+                failure = offloadedTileRenderFailure(),
             )
         }
 

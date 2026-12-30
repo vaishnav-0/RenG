@@ -4,6 +4,7 @@ import com.rohittp.reng.internal.DiagnosticField
 import com.rohittp.reng.internal.failure.FailureDescriptor
 import com.rohittp.reng.internal.failureContextDiagnostic
 import com.rohittp.reng.internal.labelContentExcludedDiagnostic
+import com.rohittp.reng.internal.offloadedTileRenderFailure
 import com.rohittp.reng.internal.renGFailure
 import com.rohittp.reng.internal.residentGpuTexturesOverBudgetDiagnostic
 import com.rohittp.reng.internal.resourceReloadedAfterFreeDiagnostic
@@ -16,6 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -224,6 +226,47 @@ class DiagnosticsAndFailuresTest {
                 resourceKey = geometryProgramKey,
             )
         }
+    }
+
+    @Test
+    fun anOffloadedTileThatFailedToDrawIsAnAllowlistedGroundFailure() {
+        val failure = offloadedTileRenderFailure()
+
+        assertEquals(RenGErrorCode.BASEMAP_RENDER_FAILED, failure.code)
+        assertEquals(PipelineStage.BASEMAP_RENDER, failure.stage)
+        assertEquals(emptyList(), failure.diagnostics)
+    }
+
+    @Test
+    fun aRefusedFailureNamesItsCodeStageAndDiagnosticShapeButNeverTheResource() {
+        val key = resourceKey(IdentityShape.GEOMETRY_PROGRAM)!!
+        // RESOURCE_UNAVAILABLE at RESOURCE_LOOKUP requires an external key; a geometry program's is refused.
+        val refused = assertFailsWith<IllegalArgumentException> {
+            renGFailure(
+                RenGErrorCode.RESOURCE_UNAVAILABLE,
+                PipelineStage.RESOURCE_LOOKUP,
+                failureContextDiagnostic(
+                    stage = PipelineStage.RESOURCE_LOOKUP,
+                    fieldName = DiagnosticField.RESOURCE,
+                    resourceKey = key,
+                ),
+            )
+        }
+        val message = assertNotNull(refused.message)
+        assertTrue(message.startsWith("diagnostic fields are not allowlisted for this failure: "), message)
+        assertTrue("RESOURCE_UNAVAILABLE at RESOURCE_LOOKUP" in message, message)
+        assertTrue("field resource" in message, message)
+        assertTrue("key GEOMETRY_PROGRAM/no class" in message, message)
+        assertRedacted(message, key.stableId)
+
+        val unknownStage = assertFailsWith<IllegalArgumentException> {
+            renGFailure(RenGErrorCode.RESOURCE_LIMIT_EXCEEDED, PipelineStage.RESOURCE_LOOKUP)
+        }
+        assertEquals(
+            "error code is not valid at this pipeline stage: " +
+                "RESOURCE_LIMIT_EXCEEDED at RESOURCE_LOOKUP with no diagnostic",
+            unknownStage.message,
+        )
     }
 
     @Test
