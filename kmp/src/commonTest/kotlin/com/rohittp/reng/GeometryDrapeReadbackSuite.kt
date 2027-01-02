@@ -4,7 +4,6 @@ import com.rohittp.reng.internal.gl.*
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 
 /**
  * Full renderer readback over TerrainFrameReadbackSuite's 64-texel triangular ridge DEM. The
@@ -16,7 +15,7 @@ import kotlinx.coroutines.runBlocking
  * edges and globe Float projection. Run on both rasterisers before accepting this budget. Each
  * assertion carries actual differing-pixel counts, including the forced-flat negative.
  */
-internal fun runGeometryDrapeReadbackSuite(
+internal suspend fun runGeometryDrapeReadbackSuite(
     binding: GlBinding,
     probe: RenderContextProbe,
     dialect: ShaderDialect,
@@ -48,14 +47,14 @@ internal fun runGeometryDrapeReadbackSuite(
     var frameIndex = 0L
     val failures = ArrayList<String>()
     val measurements = ArrayList<String>()
-    fun case(name: String, run: () -> Unit) {
+    suspend fun case(name: String, run: suspend () -> Unit) {
         try {
             run()
         } catch (failure: AssertionError) {
             failures += "$name: ${failure.message}"
         }
     }
-    fun render(mode: ProjectionMode, gpu: Boolean, flat: Boolean = false, outline: Boolean = false,
+    suspend fun render(mode: ProjectionMode, gpu: Boolean, flat: Boolean = false, outline: Boolean = false,
                camera: Camera = DRAPE_CAMERA, geometryCopies: Int = 1): BooleanArray {
         renderer.useGpuGeometryDrape = gpu
         observed.forceFlatDrape = flat
@@ -71,7 +70,7 @@ internal fun runGeometryDrapeReadbackSuite(
             frameIndex = frameIndex++, camera = camera, projectionMode = mode, drawBasemap = true,
             geometries = List(geometryCopies) { drapeReadbackGeometry(outline = outline) },
         )
-        val frame = runBlocking { renderer.prepare(plan) }
+        val frame = renderer.prepare(plan)
         try {
             renderer.draw(frame, renderTarget)
         } finally {
@@ -292,9 +291,7 @@ internal fun runGeometryDrapeReadbackSuite(
             ) as RenGRenderer
             try {
                 repeat(2) { index ->
-                    val frame = runBlocking {
-                        uncached.prepare(FramePlan(frameIndex = index.toLong(), camera = DRAPE_CAMERA))
-                    }
+                    val frame = uncached.prepare(FramePlan(frameIndex = index.toLong(), camera = DRAPE_CAMERA))
                     try {
                         assertEquals(0, uncached.decodedDemTexelCount, "a zero budget retains no decoded DEM texels")
                     } finally {

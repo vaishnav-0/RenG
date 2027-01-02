@@ -50,6 +50,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 /**
  * The iOS half of RenG's platform GL gate: `IosGlBinding` executed against a real EAGL context.
@@ -195,7 +196,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, MODEL_READBACK_PIXELS, MODEL_READBACK_PIXELS)
             binding.scissor(0, 0, MODEL_READBACK_PIXELS, MODEL_READBACK_PIXELS)
-            runModelReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runModelReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -311,7 +312,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, GEOMETRY_BLEND_READBACK_PIXELS, GEOMETRY_BLEND_READBACK_PIXELS)
             binding.scissor(0, 0, GEOMETRY_BLEND_READBACK_PIXELS, GEOMETRY_BLEND_READBACK_PIXELS)
-            runGeometryBlendReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runGeometryBlendReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -323,7 +324,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, LAYER_ORDER_READBACK_PIXELS, LAYER_ORDER_READBACK_PIXELS)
             binding.scissor(0, 0, LAYER_ORDER_READBACK_PIXELS, LAYER_ORDER_READBACK_PIXELS)
-            runLayerOrderReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runLayerOrderReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -335,7 +336,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, LIGHTING_READBACK_PIXELS, LIGHTING_READBACK_PIXELS)
             binding.scissor(0, 0, LIGHTING_READBACK_PIXELS, LIGHTING_READBACK_PIXELS)
-            runLightingReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runLightingReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -347,7 +348,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, LINE_READBACK_PIXELS, LINE_READBACK_PIXELS)
             binding.scissor(0, 0, LINE_READBACK_PIXELS, LINE_READBACK_PIXELS)
-            runLine3DReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runLine3DReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -359,7 +360,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, WATER_READBACK_PIXELS, WATER_READBACK_PIXELS)
             binding.scissor(0, 0, WATER_READBACK_PIXELS, WATER_READBACK_PIXELS)
-            runWaterReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runWaterReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -371,7 +372,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, BLOOM_READBACK_PIXELS, BLOOM_READBACK_PIXELS)
             binding.scissor(0, 0, BLOOM_READBACK_PIXELS, BLOOM_READBACK_PIXELS)
-            runBloomReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runBloomReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -384,7 +385,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, BLOOM_PER_ELEMENT_PIXELS, BLOOM_PER_ELEMENT_PIXELS)
             binding.scissor(0, 0, BLOOM_PER_ELEMENT_PIXELS, BLOOM_PER_ELEMENT_PIXELS)
-            runBloomPerElementReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runBloomPerElementReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -396,7 +397,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, STICKER_OPACITY_READBACK_PIXELS, STICKER_OPACITY_READBACK_PIXELS)
             binding.scissor(0, 0, STICKER_OPACITY_READBACK_PIXELS, STICKER_OPACITY_READBACK_PIXELS)
-            runStickerOpacityReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runStickerOpacityReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -409,7 +410,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, EXTERNAL_FRAME_READBACK_PIXELS, EXTERNAL_FRAME_READBACK_PIXELS)
             binding.scissor(0, 0, EXTERNAL_FRAME_READBACK_PIXELS, EXTERNAL_FRAME_READBACK_PIXELS)
-            runExternalFrameReadbackSuite(binding, fixture.probe)
+            runBlocking { runExternalFrameReadbackSuite(binding, fixture.probe) }
         } finally {
             fixture.destroy()
         }
@@ -422,7 +423,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, STICKER_SHADER_READBACK_PIXELS, STICKER_SHADER_READBACK_PIXELS)
             binding.scissor(0, 0, STICKER_SHADER_READBACK_PIXELS, STICKER_SHADER_READBACK_PIXELS)
-            runStickerShaderReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runStickerShaderReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -464,7 +465,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, GLOBE_FRAME_READBACK_PIXELS, GLOBE_FRAME_READBACK_PIXELS)
             binding.scissor(0, 0, GLOBE_FRAME_READBACK_PIXELS, GLOBE_FRAME_READBACK_PIXELS)
-            runGlobeFrameReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runGlobeFrameReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -487,7 +488,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
             binding.scissor(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
-            runTerrainFrameReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runTerrainFrameReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -511,7 +512,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, GROUND_ANCHOR_READBACK_PIXELS, GROUND_ANCHOR_READBACK_PIXELS)
             binding.scissor(0, 0, GROUND_ANCHOR_READBACK_PIXELS, GROUND_ANCHOR_READBACK_PIXELS)
-            runGroundAnchorReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runGroundAnchorReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }
@@ -566,7 +567,7 @@ class IosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, BASEMAP_READBACK_PIXELS, BASEMAP_READBACK_PIXELS)
             binding.scissor(0, 0, BASEMAP_READBACK_PIXELS, BASEMAP_READBACK_PIXELS)
-            runBasemapReadbackSuite(binding, fixture.probe, ShaderDialect.GLES)
+            runBlocking { runBasemapReadbackSuite(binding, fixture.probe, ShaderDialect.GLES) }
         } finally {
             fixture.destroy()
         }

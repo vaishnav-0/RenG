@@ -227,6 +227,7 @@ import com.rohittp.reng.internal.thread.PlatformLock
 import com.rohittp.reng.internal.thread.currentCallingThread
 import com.rohittp.reng.internal.thread.isCurrentThread
 import com.rohittp.rentile.PreparedStyle
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -607,7 +608,18 @@ internal class RenGRenderer(
         metricRecorder = metricRecorder,
         rawTileBudget = rawTileBudget,
         renderedTileCache = readAheadCoordinator.renderedTileCache,
+        maximumTilesRasterisedPerFrame = {
+            tilesRasterisedPerFrameOverride ?: configuration.resourceLimits.maximumTilesRasterisedPerFrame
+        },
     )
+
+    @Volatile
+    private var tilesRasterisedPerFrameOverride: Int? = null
+
+    override fun setMaximumTilesRasterisedPerFrame(tiles: Int?) {
+        require(tiles == null || tiles >= 0) { "maximumTilesRasterisedPerFrame must not be negative" }
+        tilesRasterisedPerFrameOverride = tiles
+    }
 
     override fun readAhead(plans: List<FramePlan>) {
         readAheadCoordinator.readAhead(plans)

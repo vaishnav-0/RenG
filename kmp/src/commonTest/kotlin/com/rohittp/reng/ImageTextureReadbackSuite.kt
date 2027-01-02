@@ -18,7 +18,6 @@ import com.rohittp.reng.internal.gl.ShaderDialect
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 
 internal const val IMAGE_TEXTURE_READBACK_PIXELS: Int = 128
 
@@ -39,7 +38,7 @@ internal const val IMAGE_TEXTURE_READBACK_PIXELS: Int = 128
  *   back as half-covered blue with no red: the chain is built from premultiplied texels, so a
  *   transparent texel's colour never reaches the result.
  */
-internal fun runImageTextureReadbackSuite(
+internal suspend fun runImageTextureReadbackSuite(
     binding: GlBinding,
     probe: RenderContextProbe,
     dialect: ShaderDialect,
@@ -59,7 +58,7 @@ internal fun runImageTextureReadbackSuite(
     var frameIndex = 0L
     try {
         val renderTarget = renderer.mintRenderTarget(FramebufferName(target.toUInt()))
-        fun drawFrame(plan: FramePlan): IntArray = clearDrawAndRead(binding, renderer, target, renderTarget, plan)
+        suspend fun drawFrame(plan: FramePlan): IntArray = clearDrawAndRead(binding, renderer, target, renderTarget, plan)
 
         failures.run("a geometry image texture minifies to its box average") {
             val frame = drawFrame(geometryPlan(frameIndex++, CHECKER_URL, picture = true))
@@ -254,7 +253,7 @@ private fun IntArray.measureInterior(expected: IntArray): InteriorMeasure {
 // Readback
 // ---------------------------------------------------------------------------------------------
 
-private fun clearDrawAndRead(
+private suspend fun clearDrawAndRead(
     binding: GlBinding,
     renderer: Renderer,
     targetFramebuffer: Int,
@@ -270,7 +269,7 @@ private fun clearDrawAndRead(
     binding.clear(GL_COLOR_BUFFER_BIT)
     binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
 
-    runBlocking { renderer.prepare(plan) }.use { renderer.draw(it, renderTarget) }
+    renderer.prepare(plan).use { renderer.draw(it, renderTarget) }
 
     val bytes = ByteArray(IMAGE_TEXTURE_READBACK_PIXELS * IMAGE_TEXTURE_READBACK_PIXELS * 4)
     binding.bindFramebuffer(GL_READ_FRAMEBUFFER, targetFramebuffer)
@@ -305,7 +304,7 @@ private fun createImageTextureReadbackTarget(binding: GlBinding): Int {
 private class ImageTextureCollectedFailures {
     private val failures = ArrayList<String>()
 
-    fun run(name: String, block: () -> Unit) {
+    suspend fun run(name: String, block: suspend () -> Unit) {
         try {
             block()
         } catch (failure: Throwable) {

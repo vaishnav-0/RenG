@@ -141,6 +141,12 @@ public final class com/rohittp/reng/BasemapSelection$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class com/rohittp/reng/BasemapTileRenderResult {
+	public fun <init> ([BLjava/lang/String;)V
+	public final fun getContentKey ()Ljava/lang/String;
+	public final fun getRgbaBytes ()[B
+}
+
 public abstract interface class com/rohittp/reng/BlendMask {
 	public static final field Companion Lcom/rohittp/reng/BlendMask$Companion;
 }
@@ -254,6 +260,15 @@ public final class com/rohittp/reng/Camera$Companion {
 	public final fun getMAXIMUM_GROUND_FILLING_PITCH_DEGREES ()D
 	public final fun maximumGroundFillingPitchDegrees (D)D
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/rohittp/reng/ContextOwnership : java/lang/Enum {
+	public static final field EXCLUSIVE Lcom/rohittp/reng/ContextOwnership;
+	public static final field EXCLUSIVE_CHECKED Lcom/rohittp/reng/ContextOwnership;
+	public static final field SHARED Lcom/rohittp/reng/ContextOwnership;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/rohittp/reng/ContextOwnership;
+	public static fun values ()[Lcom/rohittp/reng/ContextOwnership;
 }
 
 public final class com/rohittp/reng/Diagnostic {
@@ -829,6 +844,7 @@ public abstract interface class com/rohittp/reng/Renderer : java/lang/AutoClosea
 	public static synthetic fun queryResources$default (Lcom/rohittp/reng/Renderer;Lcom/rohittp/reng/ResourceSelector;ILjava/lang/Object;)Lcom/rohittp/reng/ResourceReport;
 	public abstract fun readAhead (Ljava/util/List;)V
 	public abstract fun registerExternalSource (Ljava/lang/String;Lcom/rohittp/reng/ExternalFrameSource;)V
+	public abstract fun setMaximumTilesRasterisedPerFrame (Ljava/lang/Integer;)V
 	public abstract fun unregisterExternalSource (Ljava/lang/String;)V
 }
 
@@ -840,10 +856,11 @@ public final class com/rohittp/reng/Renderer$DefaultImpls {
 }
 
 public final class com/rohittp/reng/RendererConfiguration {
-	public fun <init> (Lcom/rohittp/reng/OutputPixelSize;Lcom/rohittp/reng/Transport;Lcom/rohittp/reng/Store;Lcom/rohittp/reng/ResourceLocator;Lcom/rohittp/reng/ResourceLimits;IIILcom/rohittp/reng/DiagnosticSink;ZIIIJZLjava/util/List;ZJ)V
-	public synthetic fun <init> (Lcom/rohittp/reng/OutputPixelSize;Lcom/rohittp/reng/Transport;Lcom/rohittp/reng/Store;Lcom/rohittp/reng/ResourceLocator;Lcom/rohittp/reng/ResourceLimits;IIILcom/rohittp/reng/DiagnosticSink;ZIIIJZLjava/util/List;ZJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/rohittp/reng/OutputPixelSize;Lcom/rohittp/reng/Transport;Lcom/rohittp/reng/Store;Lcom/rohittp/reng/ResourceLocator;Lcom/rohittp/reng/ResourceLimits;IIILcom/rohittp/reng/DiagnosticSink;ZIIIJZLjava/util/List;ZJLcom/rohittp/reng/ContextOwnership;)V
+	public synthetic fun <init> (Lcom/rohittp/reng/OutputPixelSize;Lcom/rohittp/reng/Transport;Lcom/rohittp/reng/Store;Lcom/rohittp/reng/ResourceLocator;Lcom/rohittp/reng/ResourceLimits;IIILcom/rohittp/reng/DiagnosticSink;ZIIIJZLjava/util/List;ZJLcom/rohittp/reng/ContextOwnership;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAdditionalBasemapStyles ()Ljava/util/List;
 	public final fun getBasemapStyle ()Lcom/rohittp/reng/ResourceLocator;
+	public final fun getContextOwnership ()Lcom/rohittp/reng/ContextOwnership;
 	public final fun getDiagnosticSink ()Lcom/rohittp/reng/DiagnosticSink;
 	public final fun getExtendGroundPastPoles ()Z
 	public final fun getMaximumBasemapTileInstances ()I

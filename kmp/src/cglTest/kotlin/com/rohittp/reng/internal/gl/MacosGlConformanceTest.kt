@@ -52,6 +52,7 @@ import com.rohittp.reng.runModelReadbackSuite
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 /**
  * The Apple core-profile readback gates, shared by `macosArm64Test` (Kotlin/Native over
@@ -102,7 +103,7 @@ class MacosGlConformanceTest {
             val binding = bindOrFail()
             binding.viewport(0, 0, MODEL_READBACK_PIXELS, MODEL_READBACK_PIXELS)
             binding.scissor(0, 0, MODEL_READBACK_PIXELS, MODEL_READBACK_PIXELS)
-            runModelReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+            runBlocking { runModelReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
         } finally {
             fixture.destroy()
         }
@@ -380,7 +381,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, GLOBE_FRAME_READBACK_PIXELS, GLOBE_FRAME_READBACK_PIXELS)
                 binding.scissor(0, 0, GLOBE_FRAME_READBACK_PIXELS, GLOBE_FRAME_READBACK_PIXELS)
-                runGlobeFrameReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runGlobeFrameReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -480,7 +481,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, GEOMETRY_BLEND_READBACK_PIXELS, GEOMETRY_BLEND_READBACK_PIXELS)
                 binding.scissor(0, 0, GEOMETRY_BLEND_READBACK_PIXELS, GEOMETRY_BLEND_READBACK_PIXELS)
-                runGeometryBlendReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runGeometryBlendReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -498,7 +499,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, LAYER_ORDER_READBACK_PIXELS, LAYER_ORDER_READBACK_PIXELS)
                 binding.scissor(0, 0, LAYER_ORDER_READBACK_PIXELS, LAYER_ORDER_READBACK_PIXELS)
-                runLayerOrderReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runLayerOrderReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -517,7 +518,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, LIGHTING_READBACK_PIXELS, LIGHTING_READBACK_PIXELS)
                 binding.scissor(0, 0, LIGHTING_READBACK_PIXELS, LIGHTING_READBACK_PIXELS)
-                runLightingReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runLightingReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -536,7 +537,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, LINE_READBACK_PIXELS, LINE_READBACK_PIXELS)
                 binding.scissor(0, 0, LINE_READBACK_PIXELS, LINE_READBACK_PIXELS)
-                runLine3DReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runLine3DReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -555,7 +556,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, IMAGE_TEXTURE_READBACK_PIXELS, IMAGE_TEXTURE_READBACK_PIXELS)
                 binding.scissor(0, 0, IMAGE_TEXTURE_READBACK_PIXELS, IMAGE_TEXTURE_READBACK_PIXELS)
-                runImageTextureReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runImageTextureReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -574,7 +575,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, WATER_READBACK_PIXELS, WATER_READBACK_PIXELS)
                 binding.scissor(0, 0, WATER_READBACK_PIXELS, WATER_READBACK_PIXELS)
-                runWaterReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runWaterReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -592,7 +593,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, BLOOM_READBACK_PIXELS, BLOOM_READBACK_PIXELS)
                 binding.scissor(0, 0, BLOOM_READBACK_PIXELS, BLOOM_READBACK_PIXELS)
-                runBloomReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runBloomReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -611,7 +612,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, BLOOM_PER_ELEMENT_PIXELS, BLOOM_PER_ELEMENT_PIXELS)
                 binding.scissor(0, 0, BLOOM_PER_ELEMENT_PIXELS, BLOOM_PER_ELEMENT_PIXELS)
-                runBloomPerElementReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runBloomPerElementReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -630,7 +631,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, STICKER_SHADER_READBACK_PIXELS, STICKER_SHADER_READBACK_PIXELS)
                 binding.scissor(0, 0, STICKER_SHADER_READBACK_PIXELS, STICKER_SHADER_READBACK_PIXELS)
-                runStickerShaderReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runStickerShaderReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -648,7 +649,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, STICKER_OPACITY_READBACK_PIXELS, STICKER_OPACITY_READBACK_PIXELS)
                 binding.scissor(0, 0, STICKER_OPACITY_READBACK_PIXELS, STICKER_OPACITY_READBACK_PIXELS)
-                runStickerOpacityReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runStickerOpacityReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -667,7 +668,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, EXTERNAL_FRAME_READBACK_PIXELS, EXTERNAL_FRAME_READBACK_PIXELS)
                 binding.scissor(0, 0, EXTERNAL_FRAME_READBACK_PIXELS, EXTERNAL_FRAME_READBACK_PIXELS)
-                runExternalFrameReadbackSuite(binding, fixture.probe)
+                runBlocking { runExternalFrameReadbackSuite(binding, fixture.probe) }
             } finally {
                 fixture.destroy()
             }
@@ -701,7 +702,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
                 binding.scissor(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
-                runTerrainFrameReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runTerrainFrameReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -716,18 +717,20 @@ class MacosGlConformanceTest {
                 binding.viewport(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
                 binding.scissor(0, 0, TERRAIN_FRAME_READBACK_PIXELS, TERRAIN_FRAME_READBACK_PIXELS)
                 try {
-                    runGeometryDrapeReadbackSuite(
-                        binding = binding,
-                        probe = fixture.probe,
-                        dialect = ShaderDialect.DESKTOP,
-                        // Both drape on the GPU. The software rasteriser's sin/cos move its globe ground
-                        // ~700 px at this zoom and the GPU drape with it (ADR 0117), so there the exact
-                        // CPU drape is off the ground and is no reference.
-                        expectsGpuDrape = { true },
-                        cpuIsTheReference = { mode ->
-                            renderer == MacosGlRenderer.DEFAULT || mode == ProjectionMode.MERCATOR
-                        },
-                    )
+                    runBlocking {
+                        runGeometryDrapeReadbackSuite(
+                            binding = binding,
+                            probe = fixture.probe,
+                            dialect = ShaderDialect.DESKTOP,
+                            // Both drape on the GPU. The software rasteriser's sin/cos move its globe ground
+                            // ~700 px at this zoom and the GPU drape with it (ADR 0117), so there the exact
+                            // CPU drape is off the ground and is no reference.
+                            expectsGpuDrape = { true },
+                            cpuIsTheReference = { mode ->
+                                renderer == MacosGlRenderer.DEFAULT || mode == ProjectionMode.MERCATOR
+                            },
+                        )
+                    }
                 } catch (failure: AssertionError) {
                     throw AssertionError("$renderer: ${failure.message}", failure)
                 }
@@ -765,7 +768,7 @@ class MacosGlConformanceTest {
                 val binding = bindOrFail()
                 binding.viewport(0, 0, GROUND_ANCHOR_READBACK_PIXELS, GROUND_ANCHOR_READBACK_PIXELS)
                 binding.scissor(0, 0, GROUND_ANCHOR_READBACK_PIXELS, GROUND_ANCHOR_READBACK_PIXELS)
-                runGroundAnchorReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+                runBlocking { runGroundAnchorReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
             } finally {
                 fixture.destroy()
             }
@@ -787,7 +790,7 @@ class MacosGlConformanceTest {
             )
             binding.viewport(0, 0, BASEMAP_READBACK_PIXELS, BASEMAP_READBACK_PIXELS)
             binding.scissor(0, 0, BASEMAP_READBACK_PIXELS, BASEMAP_READBACK_PIXELS)
-            runBasemapReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP)
+            runBlocking { runBasemapReadbackSuite(binding, fixture.probe, ShaderDialect.DESKTOP) }
         } finally {
             fixture.destroy()
         }

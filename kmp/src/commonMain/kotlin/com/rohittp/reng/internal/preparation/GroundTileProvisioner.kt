@@ -1,8 +1,13 @@
 package com.rohittp.reng.internal.preparation
 
 import com.rohittp.reng.PreparedGroundInstance
+import com.rohittp.reng.PipelineStage
 import com.rohittp.reng.RGBA_BYTES_PER_PIXEL
+import com.rohittp.reng.RenGErrorCode
 import com.rohittp.reng.RenGException
+import com.rohittp.reng.internal.DiagnosticField
+import com.rohittp.reng.internal.failureContextDiagnostic
+import com.rohittp.reng.internal.renGFailure
 import com.rohittp.reng.RenGMetricName
 import com.rohittp.reng.RenGRenderPriority
 import com.rohittp.reng.RendererConfiguration
@@ -15,6 +20,7 @@ import com.rohittp.reng.internal.cache.BoundedMemo
 import com.rohittp.reng.internal.firewall.BasemapEngineHost
 import com.rohittp.reng.internal.firewall.BasemapTilePixels
 import com.rohittp.reng.internal.firewall.BasemapTilePreparation
+import com.rohittp.reng.internal.firewall.BasemapTileRendering
 import com.rohittp.reng.internal.firewall.PreparedBasemapTiles
 import com.rohittp.reng.internal.firewall.RenderedBasemapTile
 import com.rohittp.reng.internal.firewall.WATER_MASK_RENDER_SIZE_PIXELS
@@ -23,6 +29,7 @@ import com.rohittp.reng.internal.gl.GroundTileWindow
 import com.rohittp.reng.internal.gl.ancestorOf
 import com.rohittp.reng.internal.gl.windowWithin
 import com.rohittp.reng.internal.identity.ResourceKeyDeriver
+import com.rohittp.reng.internal.failure.toException
 import com.rohittp.reng.internal.metrics.EngineMetricRecorder
 import com.rohittp.reng.internal.planning.BasemapTileInstance
 import com.rohittp.reng.internal.planning.CanonicalBasemapTile
@@ -44,6 +51,10 @@ internal class GroundTileProvisioner(
     private val rawTileBudget: RawTileBudget,
     /** The read-ahead worker's rendered tiles, or `null` when that cache is disabled (ADR 0077). */
     private val renderedTileCache: RenderedTileCache?,
+    /** The budget [applyRasterisationBudget] applies: the configured one unless the consumer replaced it. */
+    private val maximumTilesRasterisedPerFrame: () -> Int = {
+        configuration.resourceLimits.maximumTilesRasterisedPerFrame
+    },
 ) {
     /**
      * Every tile this `prepareBatch` has already rasterised, or `null` outside one (ADR 0052).
@@ -306,14 +317,49 @@ internal class GroundTileProvisioner(
             }
         }
         if (preparedFresh == null) return alreadyRendered
-        val freshlyRendered = preparedFresh.use { prepared ->
-            basemapEngineHost.renderTiles(
-                prepared,
-                asRawPixels = renderFreshAsRaw,
-                // The foreground goes first (ADR 0077): with a read-ahead worker drawing at NORMAL in
-                // the same gate, the frame being prepared is the one thing that must never wait for it.
-                priority = if (cache != null) RenGRenderPriority.URGENT else priority,
-            )
+        val renderOutcome = preparedFresh.use { prepared ->
+            // The external renderer's contract is raw RGBA, so it cannot take the encoded fallback
+            // used when this budget is full. Refuse before asking a worker for bytes RenG is not
+            // allowed to retain, rather than silently holding them outside the configured ceiling.
+            if (prepared.offloaded != null && !renderFreshAsRaw) {
+                throw rawTileBudgetRefusal(missing.size)
+            }
+            val renderPriority = if (cache != null) RenGRenderPriority.URGENT else priority
+            if (configuration.presentFailedTilesProvisionally && prepared.offloaded != null) {
+                basemapEngineHost.renderTilesReportingUnavailableColour(
+                    prepared,
+                    asRawPixels = true,
+                    priority = renderPriority,
+                )
+            } else {
+                BasemapTileRendering.Rendered(
+                    basemapEngineHost.renderTiles(
+                        prepared,
+                        asRawPixels = renderFreshAsRaw,
+                        // The foreground goes first (ADR 0077): with a read-ahead worker drawing at
+                        // NORMAL in the same gate, the frame being prepared must never wait for it.
+                        priority = renderPriority,
+                    ),
+                )
+            }
+        }
+        val freshlyRendered = when (renderOutcome) {
+            is BasemapTileRendering.Rendered -> renderOutcome.tiles
+            is BasemapTileRendering.ColourUnavailable -> {
+                val presentable = presentableFailedTiles(
+                    failed = renderOutcome.tiles,
+                    requested = missing,
+                    hasResidentAncestor = { tile -> residentAncestorOf(style.digest, tile) != null },
+                ) ?: throw renderOutcome.failure
+                missing.removeAll(presentable)
+                if (holdsRawPixels) {
+                    rawReservation.shrinkTo(
+                        rawReservation.heldBytes + checkNotNull(checkedRawTileBytes(renderOutcome.rendered.size)),
+                    )
+                }
+                metricRecorder.record(RenGMetricName.TILES_PRESENTED_AFTER_FAILURE, presentable.size.toLong())
+                renderOutcome.rendered
+            }
         }
         // Held from here by array, so a later frame of the batch that remembers one of them holds it
         // for nothing rather than being charged for it a second time.
@@ -460,7 +506,7 @@ internal class GroundTileProvisioner(
         }
         // ADR 0057's budget, for masks: a tile left out with a resident ancestor mask is drawn
         // through that ancestor's mask and rasterised by a later frame.
-        val budget = configuration.resourceLimits.maximumTilesRasterisedPerFrame
+        val budget = maximumTilesRasterisedPerFrame()
         if (missing.size > budget) {
             val deferred = missing.drop(budget).filter { tile ->
                 residentWaterMaskAncestorOf(style.digest, tile, resolution) != null
@@ -478,11 +524,16 @@ internal class GroundTileProvisioner(
         } ?: return kept
         val rendered = try {
             prepared.use { batch ->
-                basemapEngineHost.renderTiles(
+                // The reporting form, so an external renderer's one failed mask leaves its siblings drawn.
+                val outcome = basemapEngineHost.renderTilesReportingUnavailableColour(
                     batch,
                     asRawPixels = true,
                     priority = if (renderedTileCache != null) RenGRenderPriority.URGENT else priority,
                 )
+                when (outcome) {
+                    is BasemapTileRendering.Rendered -> outcome.tiles
+                    is BasemapTileRendering.ColourUnavailable -> outcome.rendered
+                }
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -578,6 +629,31 @@ internal class GroundTileProvisioner(
      * count, all of it known before the render call. Answering `false` costs the frame an encode and
      * a decode -- the behaviour of every release before ADR 0044 -- and never fails it.
      */
+    /**
+     * The refusal for fresh tiles that do not fit ADR 0044's raw budget when an external renderer
+     * supplies them (it can only return raw RGBA, so the encoded fallback does not exist). Raised at
+     * [PipelineStage.FRAME_PREPARATION] with the byte figures, the shape the failure allowlist admits
+     * for a preparation limit: the former `RESOURCE_LOOKUP` pair is not allowlisted, so its validator
+     * threw a bare `IllegalArgumentException` instead, which consumers read as a broken renderer and
+     * rebuilt the context for (2026-12-25, web preview, 3 of 6 plays).
+     */
+    private fun rawTileBudgetRefusal(freshTileCount: Int): RenGException {
+        val limit = configuration.resourceLimits.maximumInFlightRawBasemapTileBytes
+        val fresh = checkedRawTileBytes(freshTileCount) ?: Long.MAX_VALUE
+        val outstanding = rawTileBudget.outstandingBytes()
+        val requested = if (fresh > Long.MAX_VALUE - outstanding) Long.MAX_VALUE else outstanding + fresh
+        return renGFailure(
+            RenGErrorCode.RESOURCE_LIMIT_EXCEEDED,
+            PipelineStage.FRAME_PREPARATION,
+            failureContextDiagnostic(
+                stage = PipelineStage.FRAME_PREPARATION,
+                fieldName = DiagnosticField.PREPARED_FRAME_CPU_BYTES,
+                limit = limit,
+                actual = maxOf(requested, if (limit == Long.MAX_VALUE) limit else limit + 1),
+            ),
+        )
+    }
+
     internal fun checkedRawTileBytes(tileCount: Int): Long? {
         if (tileCount < 0) return null
         val side = basemapEngineHost.tileOutputSizePixels.toLong()
@@ -596,7 +672,7 @@ internal class GroundTileProvisioner(
         missing: MutableList<CanonicalBasemapTile>,
         styleDigest: String,
     ) {
-        val budget = configuration.resourceLimits.maximumTilesRasterisedPerFrame
+        val budget = maximumTilesRasterisedPerFrame()
         if (missing.size <= budget) return
         val deferred = missing.drop(budget).filter { tile -> residentAncestorOf(styleDigest, tile) != null }
         if (deferred.isNotEmpty()) missing.removeAll(deferred.toSet())

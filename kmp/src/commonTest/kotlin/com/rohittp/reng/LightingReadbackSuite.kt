@@ -37,7 +37,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 
 /**
  * ADR 0097's gate: frames carrying a public `Lighting`, drawn through the public API, read back off a
@@ -59,7 +58,7 @@ import kotlinx.coroutines.runBlocking
  * What it does **not** claim: anything about terrain-shaded lighting (no DEM in this fixture), blended
  * styles, or how good the studio look is; and nothing here compares against a stored image.
  */
-internal fun runLightingReadbackSuite(
+internal suspend fun runLightingReadbackSuite(
     binding: GlBinding,
     probe: RenderContextProbe,
     dialect: ShaderDialect,
@@ -77,7 +76,7 @@ internal fun runLightingReadbackSuite(
         probe,
     )
     val failures = ArrayList<String>()
-    fun case(name: String, body: () -> Unit) {
+    suspend fun case(name: String, body: suspend () -> Unit) {
         try {
             body()
             println("RenG lighting readback: PASSED [$name]")
@@ -139,7 +138,7 @@ private const val PREDICTION_TOLERANCE: Double = 5.0
  * corners are the cleared sentinel. If tiles rendered any other colour, or the clear colour leaked
  * into the disc, a "brightness" below would be measuring the fixture.
  */
-private fun assertTheFixtureIsFlatGreyUnlit(fixture: LightingFixture) {
+private suspend fun assertTheFixtureIsFlatGreyUnlit(fixture: LightingFixture) {
     val camera = globeCamera(latitude = 0.0, longitude = 0.0)
     val frame = fixture.render(globePlan(fixture.nextFrameIndex(), camera, lighting = null))
     val resolved = fixture.resolveGlobe(camera)
@@ -162,7 +161,7 @@ private fun assertTheFixtureIsFlatGreyUnlit(fixture: LightingFixture) {
  * when the camera moves to a different latitude, longitude and bearing. A world-anchored light would
  * move its lit limb as the camera turned; this one must not.
  */
-private fun assertCameraAnchoredLightKeepsItsLimb(fixture: LightingFixture) {
+private suspend fun assertCameraAnchoredLightKeepsItsLimb(fixture: LightingFixture) {
     val lighting = Lighting(
         anchor = LightAnchor.Camera(Vector3(0.55, 0.68, -0.45)),
         ambient = 0.3f,
@@ -191,7 +190,7 @@ private fun assertCameraAnchoredLightKeepsItsLimb(fixture: LightingFixture) {
  * A sun over (0, 0) seen from above (0, 90): the subsolar side is the screen's left (west), lit and
  * matching the prediction; the right is past the terminator and reads the ambient term alone.
  */
-private fun assertSunLightsTheSubsolarSide(fixture: LightingFixture) {
+private suspend fun assertSunLightsTheSubsolarSide(fixture: LightingFixture) {
     val lighting = Lighting(anchor = LightAnchor.Sun(0.0, 0.0), ambient = 0.25f, diffuse = 0.75f)
     val camera = globeCamera(latitude = 0.0, longitude = 90.0)
     val resolved = fixture.resolveGlobe(camera)
@@ -211,7 +210,7 @@ private fun assertSunLightsTheSubsolarSide(fixture: LightingFixture) {
 }
 
 /** Limb darkening with no directional term: the centre keeps the grey, the limb falls as predicted. */
-private fun assertLimbDarkening(fixture: LightingFixture) {
+private suspend fun assertLimbDarkening(fixture: LightingFixture) {
     val lighting = Lighting(
         anchor = LightAnchor.Camera(Vector3(0.0, 0.0, 1.0)),
         ambient = 1f,
@@ -231,7 +230,7 @@ private fun assertLimbDarkening(fixture: LightingFixture) {
 }
 
 /** A red rim: the centre stays grey, the limb gains red and keeps its green and blue. */
-private fun assertRimAtTheLimbOnly(fixture: LightingFixture) {
+private suspend fun assertRimAtTheLimbOnly(fixture: LightingFixture) {
     val lighting = Lighting(
         anchor = LightAnchor.Camera(Vector3(0.0, 0.0, 1.0)),
         ambient = 1f,
@@ -255,7 +254,7 @@ private fun assertRimAtTheLimbOnly(fixture: LightingFixture) {
  * At `fadeZooms.end` the frame is **byte for byte** the unlit frame, and halfway through the fade a
  * dark-side pixel sits halfway between the unlit grey and the fully lit value.
  */
-private fun assertFadeEndsAtTheUnlitFrame(fixture: LightingFixture) {
+private suspend fun assertFadeEndsAtTheUnlitFrame(fixture: LightingFixture) {
     val lighting = Lighting(
         anchor = LightAnchor.Camera(Vector3(1.0, 0.0, 0.0)),
         ambient = 0.2f,
@@ -291,7 +290,7 @@ private fun assertFadeEndsAtTheUnlitFrame(fixture: LightingFixture) {
  * grey and varies across the frame -- so the agreement is about the lighting, not about two grey
  * frames agreeing.
  */
-private fun assertGlobeAndFlatAgreeAtTheSwitch(fixture: LightingFixture) {
+private suspend fun assertGlobeAndFlatAgreeAtTheSwitch(fixture: LightingFixture) {
     val lighting = Lighting(
         anchor = LightAnchor.Camera(Vector3(0.55, 0.68, 0.45)),
         ambient = 0.45f,
@@ -356,12 +355,12 @@ private fun assertGlobeAndFlatAgreeAtTheSwitch(fixture: LightingFixture) {
  * right and then from the left: each time the patch facing the light reads `ambient + diffuse` and
  * the other `ambient`. And with no lighting both read ADR 0026's fixed light, unchanged.
  */
-private fun assertModelFollowsTheCameraLight(fixture: LightingFixture) {
+private suspend fun assertModelFollowsTheCameraLight(fixture: LightingFixture) {
     val camera = Camera(10.0, 20.0, 3.0, 0.0, 0.0)
     val leftColumn = (LIGHTING_READBACK_PIXELS / 2 - 0.55 * MODEL_SCALE).roundToInt()
     val rightColumn = (LIGHTING_READBACK_PIXELS / 2 + 0.55 * MODEL_SCALE).roundToInt()
     val row = LIGHTING_READBACK_PIXELS / 2
-    fun drawn(lighting: Lighting?): Pair<IntArray, IntArray> {
+    suspend fun drawn(lighting: Lighting?): Pair<IntArray, IntArray> {
         val frame = fixture.render(
             FramePlan(
                 frameIndex = fixture.nextFrameIndex(),
@@ -418,7 +417,7 @@ private fun assertModelFollowsTheCameraLight(fixture: LightingFixture) {
  * screen-anchored rotation and scale make the two the same picture. Mercator refuses the same model under
  * `mapPosition.latitude`.
  */
-private fun assertAModelBesideThePoleDraws(fixture: LightingFixture) {
+private suspend fun assertAModelBesideThePoleDraws(fixture: LightingFixture) {
     val camera = Camera(90.0, 20.0, 1.4, 0.0, 0.0)
     val anchor = Vector3(89.0, 110.0, 0.0)
     val resolved = fixture.resolveGlobe(camera)
@@ -498,7 +497,7 @@ private class LightingFixture(
 
     fun nextFrameIndex(): Long = frameIndex++
 
-    fun render(plan: FramePlan): LightingFrame {
+    suspend fun render(plan: FramePlan): LightingFrame {
         binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFramebuffer)
         binding.disable(GL_SCISSOR_TEST)
         binding.colorMask(true, true, true, true)
@@ -507,7 +506,7 @@ private class LightingFixture(
         binding.clear(GL_COLOR_BUFFER_BIT)
         binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
 
-        val frame = runBlocking { renderer.prepare(plan) }
+        val frame = renderer.prepare(plan)
         try {
             renderer.draw(frame, renderTarget)
         } finally {

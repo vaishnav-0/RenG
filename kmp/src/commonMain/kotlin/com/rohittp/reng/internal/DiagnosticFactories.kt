@@ -270,6 +270,18 @@ internal fun unroutableLabelSourceFailure(): RenGException =
         ),
     )
 
+/**
+ * An external basemap tile renderer (the browser's tile workers) failed to draw a tile and said nothing
+ * RenG can restate: the call threw, and the external resource behind it, if any, is the renderer's. The
+ * only honest shape is the one the in-process engine uses when its failure carries nothing: the ground
+ * did not draw. The tile's own key is a `BASEMAP_TILE` key, which `RESOURCE_UNAVAILABLE` at
+ * `RESOURCE_LOOKUP` does not admit (it names external resources only), and building that shape threw an
+ * `IllegalArgumentException` in place of the failure, so ADR 0057's provisional presentation of the
+ * failed tile never ran and the consumer saw a broken renderer (2026-12-30, web preview).
+ */
+internal fun offloadedTileRenderFailure(): RenGException =
+    renGFailure(code = RenGErrorCode.BASEMAP_RENDER_FAILED, stage = PipelineStage.BASEMAP_RENDER)
+
 internal fun isAllowedDiagnosticFieldName(fieldName: String): Boolean =
     DiagnosticField.entries.any { it.wireName == fieldName }
 
@@ -281,29 +293,60 @@ internal fun requireAllowedFailureContext(
     stage: PipelineStage,
     diagnostic: Diagnostic?,
 ) {
+    // Every refusal names the failure it refused and the shape of its diagnostic: this exception replaces
+    // the RenGException a consumer would have seen, so without them the original cause is lost entirely
+    // (2026-12-30: a web preview and export reported only "diagnostic fields are not allowlisted").
+    // [describeFailureShape] carries no resource identity, only kinds, classes, presence and figures.
     when (val rule = failureRule(code, stage)) {
-        null -> throw IllegalArgumentException("error code $code is not valid at pipeline stage $stage")
+        null -> throw IllegalArgumentException(
+            "error code is not valid at this pipeline stage: ${describeFailureShape(code, stage, diagnostic)}",
+        )
         FailureRule.NoDiagnostic -> require(diagnostic == null) {
-            "this failure does not carry a diagnostic"
+            "this failure does not carry a diagnostic: ${describeFailureShape(code, stage, diagnostic)}"
         }
 
         is FailureRule.Context -> {
-            requireNotNull(diagnostic) { "this failure requires a diagnostic" }
+            requireNotNull(diagnostic) {
+                "this failure requires a diagnostic: ${describeFailureShape(code, stage, null)}"
+            }
             require(diagnostic.code in rule.diagnosticCodes) {
-                "failure diagnostic code is not allowlisted"
+                "failure diagnostic code is not allowlisted: ${describeFailureShape(code, stage, diagnostic)}"
             }
             require(diagnostic.severity == DiagnosticSeverity.ERROR) {
-                "failure diagnostics must be errors"
+                "failure diagnostics must be errors: ${describeFailureShape(code, stage, diagnostic)}"
             }
             require(diagnostic.stage == stage) {
-                "failure diagnostic stage must match the exception stage"
+                "failure diagnostic stage must match the exception stage: " +
+                    describeFailureShape(code, stage, diagnostic)
             }
             require(rule.matches(diagnostic)) {
-                "diagnostic fields are not allowlisted for this failure"
+                "diagnostic fields are not allowlisted for this failure: " +
+                    describeFailureShape(code, stage, diagnostic)
             }
         }
     }
 }
+
+/**
+ * The refused failure's code and stage and its diagnostic's shape, for the message of the
+ * `IllegalArgumentException` that replaces it. Never a resource's identity: a key is described by its
+ * kind and class only, as [ResourceKey.toString] does.
+ */
+internal fun describeFailureShape(code: RenGErrorCode, stage: PipelineStage, diagnostic: Diagnostic?): String =
+    buildString {
+        append(code).append(" at ").append(stage)
+        if (diagnostic == null) {
+            append(" with no diagnostic")
+            return@buildString
+        }
+        append(" with ").append(diagnostic.severity).append(' ').append(diagnostic.code)
+        append(" at ").append(diagnostic.stage)
+        append(", field ").append(diagnostic.fieldName ?: "none")
+        append(", key ").append(diagnostic.resourceKey?.let { "${it.kind}/${it.resourceClass ?: "no class"}" } ?: "none")
+        append(", status ").append(if (diagnostic.statusCode == null) "absent" else "present")
+        append(", limit ").append(diagnostic.limit ?: "absent")
+        append(", actual ").append(diagnostic.actual ?: "absent")
+    }
 
 private val diagnosticFieldsByStage: Map<PipelineStage, Set<DiagnosticField>> = mapOf(
     PipelineStage.FRAME_PLANNING to setOf(

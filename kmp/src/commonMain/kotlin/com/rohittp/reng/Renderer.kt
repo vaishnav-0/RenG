@@ -24,6 +24,18 @@ private const val DEFAULT_MAXIMUM_DECODED_DEM_BYTES: Long = 48L * 1024L * 1024L
 /** The largest `maximumDecodedDemBytes` accepted: 1 GiB (ADR 0116). */
 private const val MAXIMUM_DECODED_DEM_BYTES: Long = 1024L * 1024L * 1024L
 
+/** How exclusively RenG owns the current render context. */
+public enum class ContextOwnership {
+    /** Other code may use the context, so RenG restores state and checks every operation. */
+    SHARED,
+
+    /** Only RenG uses the context; state restoration and non-actionable error checks are skipped. */
+    EXCLUSIVE,
+
+    /** Exclusive state ownership, with the full error checking used by [SHARED]. */
+    EXCLUSIVE_CHECKED,
+}
+
 /**
  * Everything a renderer is fixed by for its whole life: where it draws, what it draws through, and
  * the handful of options that are properties of the renderer rather than of any one [FramePlan].
@@ -50,6 +62,7 @@ public class RendererConfiguration(
     additionalBasemapStyles: List<ResourceLocator> = emptyList(),
     extendGroundPastPoles: Boolean = false,
     maximumDecodedDemBytes: Long = DEFAULT_MAXIMUM_DECODED_DEM_BYTES,
+    contextOwnership: ContextOwnership = ContextOwnership.SHARED,
 ) {
     public val outputPixelSize: OutputPixelSize
     public val transport: Transport
@@ -192,6 +205,13 @@ public class RendererConfiguration(
      * renderers.
      */
     public val extendGroundPastPoles: Boolean
+
+    /**
+     * Whether RenG shares the current GL context. [ContextOwnership.SHARED] is the byte-identical
+     * default. Exclusive modes skip state capture and restoration; [ContextOwnership.EXCLUSIVE]
+     * also limits `glGetError` to actionable allocation and framebuffer checks.
+     */
+    public val contextOwnership: ContextOwnership
     private val additionalBasemapStyleSnapshot: List<ResourceLocator>
     private val basemapStyleSetSnapshot: List<ResourceLocator>
     public val additionalBasemapStyles: List<ResourceLocator>
@@ -247,6 +267,7 @@ public class RendererConfiguration(
         this.maximumDecodedDemBytes = maximumDecodedDemBytes
         this.presentFailedTilesProvisionally = presentFailedTilesProvisionally
         this.extendGroundPastPoles = extendGroundPastPoles
+        this.contextOwnership = contextOwnership
         this.additionalBasemapStyleSnapshot = ArrayList(additionalBasemapStyles)
         this.basemapStyleSetSnapshot = ArrayList(configuredBasemapStyles)
     }
@@ -382,6 +403,17 @@ public sealed interface Renderer : AutoCloseable {
 
     /** Unregisters [id], detaching an attached source on RenG's GL thread at the next [draw]. */
     public fun unregisterExternalSource(id: String): Unit
+
+    /**
+     * Replaces [ResourceLimits.maximumTilesRasterisedPerFrame] for every [prepare] that starts after
+     * this call, or restores the configured value when [tiles] is `null` (ADR 0057).
+     *
+     * For a consumer whose frames want different budgets at different times: a preview playing back
+     * may rasterise no tile that a resident ancestor can stand in for, and leave the rest to
+     * [readAhead], while a paused preview asks for every tile it shows, so a still frame ends up
+     * sharp. Thread-safe; a [prepare] already running keeps the value it started with.
+     */
+    public fun setMaximumTilesRasterisedPerFrame(tiles: Int?): Unit
 
     public fun draw(preparedFrame: PreparedFrame, renderTarget: RenderTarget): Unit
 

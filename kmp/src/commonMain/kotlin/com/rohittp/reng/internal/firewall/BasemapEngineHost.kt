@@ -24,6 +24,7 @@ import com.rohittp.reng.internal.cache.ResidentCache
 import com.rohittp.reng.internal.failure.FailureDescriptor
 import com.rohittp.reng.internal.failure.toException
 import com.rohittp.reng.internal.failureContextDiagnostic
+import com.rohittp.reng.internal.offloadedTileRenderFailure
 import com.rohittp.reng.internal.identity.CanonicalBytes
 import com.rohittp.reng.internal.identity.AcceleratedSha256
 import com.rohittp.reng.internal.identity.ResourceKeyDeriver
@@ -72,6 +73,8 @@ import com.rohittp.rentile.DemTileContent
 import com.rohittp.reng.internal.thread.PlatformLock
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 /**
@@ -431,15 +434,28 @@ internal class BasemapEngineHost(
             // Re-checked after publication: a close that ran between requireOpen and here has already
             // cleared this slot once, and must not be undone by the assignment above.
             requireOpen()
-            val summary = coroutineScope {
-                engineCall {
-                    engine.warmRawResources(style, tiles.map(::engineTileIdOf), renderOptions, EngineResourceAccessMode.NORMAL)
+            // An installed renderer owns colour-tile acquisition. Its workers fetch while drawing,
+            // so asking this engine to warm the same bytes would restore the duplicate download this
+            // seam exists to remove. The after-warm rasterisation below still runs and uses the same
+            // external renderer path as a foreground preparation.
+            val summary = if (installedBasemapTileRenderer == null) {
+                coroutineScope {
+                    engineCall {
+                        engine.warmRawResources(
+                            style,
+                            tiles.map(::engineTileIdOf),
+                            renderOptions,
+                            EngineResourceAccessMode.NORMAL,
+                        )
+                    }
                 }
+            } else {
+                null
             }
             val warmed = ReadAheadWarmSummary(
-                fetched = summary.fetched,
-                alreadyCached = summary.alreadyCached,
-                failed = summary.failed,
+                fetched = summary?.fetched ?: 0,
+                alreadyCached = summary?.alreadyCached ?: 0,
+                failed = summary?.failed ?: 0,
             )
             metricRecorder.record(RenGMetricName.READ_AHEAD_FETCHED, warmed.fetched.toLong())
             metricRecorder.record(RenGMetricName.READ_AHEAD_ALREADY_CACHED, warmed.alreadyCached.toLong())
@@ -571,6 +587,7 @@ internal class BasemapEngineHost(
                 contentDigest = contentDigest,
                 lease = lease,
                 prepared = existing.prepared,
+                styleLocator = existing.styleLocator,
                 tileJsonDocuments = existing.tileJsonDocuments,
             )
             return existing.prepared
@@ -600,6 +617,7 @@ internal class BasemapEngineHost(
             contentDigest = contentDigest,
             lease = lease,
             prepared = prepared,
+            styleLocator = baseUri,
             tileJsonDocuments = harvestTileJsonDocuments(),
         )
         return prepared
@@ -785,8 +803,17 @@ internal class BasemapEngineHost(
     ): PreparedBasemapTiles {
         requireOpen()
         val distinct = tiles.distinct()
+        offloadedPreparation(style, distinct, accessMode, outputSizePixels)?.let { offloaded ->
+            return PreparedBasemapTiles(
+                batch = null,
+                style = style,
+                tiles = distinct,
+                outputSizePixels = outputSizePixels ?: tileOutputSizePixels,
+                offloaded = offloaded,
+            )
+        }
         val batch = engineCall { prepareEngineBatch(style, distinct, accessMode, outputSizePixels) }
-        return PreparedBasemapTiles(batch, style, distinct, outputSizePixels ?: tileOutputSizePixels)
+        return PreparedBasemapTiles(batch, style, distinct, outputSizePixels ?: tileOutputSizePixels, offloaded = null)
     }
 
     /**
@@ -819,6 +846,17 @@ internal class BasemapEngineHost(
     ): BasemapTilePreparation {
         requireOpen()
         val distinct = tiles.distinct()
+        offloadedPreparation(style, distinct, accessMode = null, outputSizePixels = outputSizePixels)?.let { offloaded ->
+            return BasemapTilePreparation.Prepared(
+                PreparedBasemapTiles(
+                    batch = null,
+                    style = style,
+                    tiles = distinct,
+                    outputSizePixels = outputSizePixels ?: tileOutputSizePixels,
+                    offloaded = offloaded,
+                ),
+            )
+        }
         val batch = try {
             prepareEngineBatch(style, distinct, accessMode = null, outputSizePixels = outputSizePixels)
         } catch (cancellation: CancellationException) {
@@ -833,9 +871,40 @@ internal class BasemapEngineHost(
             return BasemapTilePreparation.ColourUnavailable(unavailable, failure)
         }
         return BasemapTilePreparation.Prepared(
-            PreparedBasemapTiles(batch, style, distinct, outputSizePixels ?: tileOutputSizePixels),
+            PreparedBasemapTiles(batch, style, distinct, outputSizePixels ?: tileOutputSizePixels, offloaded = null),
         )
     }
+
+    /** Builds the external renderer's request identities without acquiring any raw tile resource. */
+    private fun offloadedPreparation(
+        style: PreparedStyle,
+        distinct: List<CanonicalBasemapTile>,
+        accessMode: RenGResourceAccessMode?,
+        outputSizePixels: Int?,
+    ): OffloadedBasemapTiles? {
+        val renderer = installedBasemapTileRenderer ?: return null
+        val styleLocator = compiledStyles.values
+            .firstOrNull { it.prepared === style }
+            ?.styleLocator
+            ?: error("an externally rendered style must belong to this basemap engine host")
+        val requestKeys = distinct.associateWith { tile ->
+            engineCall { engine.outputRequestKey(style, engineTileIdOf(tile), renderOptionsAt(outputSizePixels)) }
+        }
+        return OffloadedBasemapTiles(
+            renderer,
+            styleLocator,
+            requestKeys,
+            accessMode ?: activeOperation?.accessMode ?: RenGResourceAccessMode.NORMAL,
+        )
+    }
+
+    /** [renderOptions] at [outputSizePixels], or unchanged for `null` and the host's own size. */
+    private fun renderOptionsAt(outputSizePixels: Int?): RenderOptions =
+        if (outputSizePixels == null || outputSizePixels == tileOutputSizePixels) {
+            renderOptions
+        } else {
+            renderOptions.copy(outputSizePx = outputSizePixels)
+        }
 
     /** The one `prepareBatch` both preparation entry points make, so their arguments cannot drift apart. */
     private suspend fun prepareEngineBatch(
@@ -846,11 +915,7 @@ internal class BasemapEngineHost(
     ): PreparedBatch = engine.prepareBatch(
         style = style,
         tiles = distinct.map(::engineTileIdOf),
-        options = if (outputSizePixels == null || outputSizePixels == tileOutputSizePixels) {
-            renderOptions
-        } else {
-            renderOptions.copy(outputSizePx = outputSizePixels)
-        },
+        options = renderOptionsAt(outputSizePixels),
         resourceAccess = engineAccessModeOf(
             accessMode ?: activeOperation?.accessMode ?: RenGResourceAccessMode.NORMAL,
         ),
@@ -935,7 +1000,24 @@ internal class BasemapEngineHost(
          * [lastReadAheadRenderPriority] and not [lastForwardedRenderPriority].
          */
         forReadAhead: Boolean = false,
-    ): List<RenderedBasemapTile> {
+    ): List<RenderedBasemapTile> = when (
+        val outcome = renderTilesReportingUnavailableColour(prepared, asRawPixels, priority, forReadAhead)
+    ) {
+        is BasemapTileRendering.Rendered -> outcome.tiles
+        is BasemapTileRendering.ColourUnavailable -> throw outcome.failure
+    }
+
+    /**
+     * The reporting form used by ADR 0057's opt-in provisional path. An external renderer acquires
+     * one tile per call, so a failed call names that tile exactly; successful sibling calls remain
+     * available to the frame and are never requested a second time.
+     */
+    suspend fun renderTilesReportingUnavailableColour(
+        prepared: PreparedBasemapTiles,
+        asRawPixels: Boolean,
+        priority: RenGRenderPriority = RenGRenderPriority.NORMAL,
+        forReadAhead: Boolean = false,
+    ): BasemapTileRendering {
         requireOpen()
         val styleDigest = prepared.style.digest
         val tilesById = prepared.tiles.associateBy(::engineTileIdOf)
@@ -966,24 +1048,79 @@ internal class BasemapEngineHost(
                 tile = tile,
                 pixels = pixels,
                 contentKey = contentKey,
-                substitutions = prepared.batch.substitutions[id].orEmpty(),
+                substitutions = prepared.batch?.substitutions?.get(id).orEmpty(),
             )
         }
 
+        val offloaded = prepared.offloaded
+        if (offloaded != null) {
+            // Priority does not affect pixels, but retain the same foreground/read-ahead observation
+            // as the in-process branch. External rendering is always raw: acquisition and drawing are
+            // one worker operation, and the hook's contract is premultiplied RGBA.
+            forwarding(priority, forReadAhead)
+            // Not always the host's own side: an ADR 0098 water mask is drawn smaller.
+            val sidePixels = prepared.outputSizePixels
+            val attempts = coroutineScope {
+                prepared.tiles.map { tile ->
+                    async {
+                        val id = engineTileIdOf(tile)
+                        val rendered = try {
+                            offloaded.renderer.render(
+                                styleLocator = offloaded.styleLocator,
+                                zoom = id.z,
+                                column = id.x,
+                                row = id.y,
+                                outputSizePx = sidePixels,
+                                outputRequestKey = offloaded.requestKeys.getValue(tile),
+                                accessMode = offloaded.accessMode,
+                            )
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
+                            return@async OffloadedTileAttempt.Failed(tile)
+                        }
+                        val rgba = rendered.rgbaBytes
+                        require(rgba.size.toLong() == sidePixels.toLong() * sidePixels * 4L) {
+                            "external basemap tile renderer returned ${rgba.size} bytes for " +
+                                "a ${sidePixels}x$sidePixels tile"
+                        }
+                        OffloadedTileAttempt.Succeeded(
+                            carry(
+                                id,
+                                rendered.contentKey,
+                                BasemapTilePixels.Raw(rgba, sidePixels, sidePixels),
+                            ),
+                        )
+                    }
+                }.awaitAll()
+            }
+            val succeeded = attempts.mapNotNull { (it as? OffloadedTileAttempt.Succeeded)?.tile }
+            val failed = attempts.mapNotNullTo(LinkedHashSet()) { (it as? OffloadedTileAttempt.Failed)?.tile }
+            if (failed.isEmpty()) return BasemapTileRendering.Rendered(succeeded)
+            return BasemapTileRendering.ColourUnavailable(
+                rendered = succeeded,
+                tiles = failed,
+                failure = offloadedTileRenderFailure(),
+            )
+        }
+
+        val batch = checkNotNull(prepared.batch) { "an in-process render requires a prepared engine batch" }
         return if (asRawPixels) {
-            val batch = engineCall { engine.renderRaw(prepared.batch, priority = forwarding(priority, forReadAhead)) }
-            batch.tiles.map { rendered ->
+            val rendered = engineCall {
+                engine.renderRaw(batch, priority = forwarding(priority, forReadAhead))
+            }
+            BasemapTileRendering.Rendered(rendered.tiles.map { tile ->
                 carry(
-                    rendered.id,
-                    rendered.contentKey,
-                    BasemapTilePixels.Raw(rendered.rgbaBytes, rendered.widthPx, rendered.heightPx),
+                    tile.id,
+                    tile.contentKey,
+                    BasemapTilePixels.Raw(tile.rgbaBytes, tile.widthPx, tile.heightPx),
                 )
-            }
+            })
         } else {
-            val batch = engineCall { engine.render(prepared.batch, priority = forwarding(priority, forReadAhead)) }
-            batch.tiles.map { rendered ->
-                carry(rendered.id, rendered.contentKey, BasemapTilePixels.Encoded(rendered.pngBytes))
-            }
+            val rendered = engineCall { engine.render(batch, priority = forwarding(priority, forReadAhead)) }
+            BasemapTileRendering.Rendered(rendered.tiles.map { tile ->
+                carry(tile.id, tile.contentKey, BasemapTilePixels.Encoded(tile.pngBytes))
+            })
         }
     }
 
@@ -1589,6 +1726,8 @@ internal class BasemapEngineHost(
         val contentDigest: String,
         val lease: Lease,
         val prepared: PreparedStyle,
+        /** The base URI passed with the prefetched style; a remote style's locator in browser hosts. */
+        val styleLocator: String?,
         /**
          * Every TileJSON document the engine fetched while compiling [prepared], parsed, by url. The
          * compiled style already holds the tile templates these yielded and will not fetch them again, so
@@ -1627,20 +1766,44 @@ internal sealed interface BasemapTilePreparation {
 }
 
 /**
- * One prepared, fully-acquired basemap batch, plus the RenG tiles it was asked for. [close] is
- * idempotent, non-blocking, and non-throwing, because Rentile documents `PreparedBatch.close()` as
- * exactly that.
+ * One basemap batch plus the RenG tiles it was asked for. [batch] is fully acquired for the
+ * in-process path; [offloaded] instead carries only pre-acquisition request identities, leaving the
+ * external renderer as the sole owner of colour-tile acquisition. [close] is idempotent and cannot
+ * throw on either path.
  */
 internal class PreparedBasemapTiles(
-    internal val batch: PreparedBatch,
+    internal val batch: PreparedBatch?,
     internal val style: PreparedStyle,
     internal val tiles: List<CanonicalBasemapTile>,
     /** The side these tiles are drawn at: the host's own unless ADR 0098 asked for a mask's. */
     internal val outputSizePixels: Int,
+    internal val offloaded: OffloadedBasemapTiles?,
 ) : AutoCloseable {
     override fun close() {
-        batch.close()
+        batch?.close()
     }
+}
+
+internal class OffloadedBasemapTiles(
+    val renderer: BasemapTileRenderer,
+    val styleLocator: String,
+    val requestKeys: Map<CanonicalBasemapTile, String>,
+    val accessMode: RenGResourceAccessMode,
+)
+
+private sealed interface OffloadedTileAttempt {
+    class Succeeded(val tile: RenderedBasemapTile) : OffloadedTileAttempt
+    class Failed(val tile: CanonicalBasemapTile) : OffloadedTileAttempt
+}
+
+internal sealed interface BasemapTileRendering {
+    class Rendered(val tiles: List<RenderedBasemapTile>) : BasemapTileRendering
+
+    class ColourUnavailable(
+        val rendered: List<RenderedBasemapTile>,
+        val tiles: Set<CanonicalBasemapTile>,
+        val failure: RenGException,
+    ) : BasemapTileRendering
 }
 
 /**

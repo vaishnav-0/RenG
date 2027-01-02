@@ -1,5 +1,6 @@
 package com.rohittp.reng.internal.firewall
 
+import com.rohittp.reng.BasemapTileRenderResult
 import com.rohittp.reng.OutputPixelSize
 import com.rohittp.reng.RawResourceKey
 import com.rohittp.reng.RenGErrorCode
@@ -941,6 +942,40 @@ class BasemapEngineHostTest {
             transport.requestedUrls,
             "an unavailable tile is a failure, not an invitation to fetch a substitute",
         )
+    }
+
+    /**
+     * ADR 0098's masks are drawn smaller than the host's tiles. An installed external renderer must be
+     * asked for that size, under a request key of that size, and its smaller pixels accepted.
+     */
+    @Test
+    fun asksAnExternalRendererForTheSizeTheBatchWasPreparedAt() = runTest {
+        val asked = ArrayList<Pair<Int, String>>()
+        val host = basemapEngineHost(transport = CountingHostTransport())
+        installedBasemapTileRenderer = BasemapTileRenderer { _, _, _, _, outputSizePx, outputRequestKey, _ ->
+            asked += outputSizePx to outputRequestKey
+            BasemapTileRenderResult(ByteArray(outputSizePx * outputSizePx * 4), "content-$outputSizePx")
+        }
+        try {
+            host.withOperation(ResourceAccessMode.NORMAL, listOf(hostRasterRoute)) {
+                val style = host.preparedStyle(hostStyleKey, hostStyleRecord(), HOST_STYLE_BASE_URI)
+                val mask = WATER_MASK_RENDER_SIZE_PIXELS
+                assertNotEquals(mask, host.tileOutputSizePixels, "the fixture must tell the two sizes apart")
+                for (size in listOf(null, mask)) {
+                    val tile = host.prepareTiles(style, listOf(HOST_RASTER_TILE), outputSizePixels = size)
+                        .use { host.renderTiles(it, asRawPixels = true) }
+                        .single()
+                    val side = size ?: host.tileOutputSizePixels
+                    val pixels = assertIs<BasemapTilePixels.Raw>(tile.pixels)
+                    assertEquals(side to side, pixels.widthPx to pixels.heightPx)
+                }
+                assertEquals(listOf(host.tileOutputSizePixels, mask), asked.map { it.first })
+                assertNotEquals(asked[0].second, asked[1].second, "each size has its own request key")
+            }
+        } finally {
+            installedBasemapTileRenderer = null
+            host.close()
+        }
     }
 
     // ---- failures -------------------------------------------------------------------------------

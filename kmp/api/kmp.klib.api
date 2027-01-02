@@ -1,5 +1,5 @@
 // Klib ABI Dump
-// Targets: [iosArm64, iosSimulatorArm64, linuxArm64, linuxX64, macosArm64]
+// Targets: [iosArm64, iosSimulatorArm64, linuxArm64, linuxX64, macosArm64, wasmJs]
 // Rendering settings:
 // - Signature version: 2
 // - Show manifest properties: true
@@ -54,6 +54,18 @@ final enum class com.rohittp.reng/BlendMode : kotlin/Enum<com.rohittp.reng/Blend
         final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/BlendMode> // com.rohittp.reng/BlendMode.Companion.serializer|serializer(){}[0]
         final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // com.rohittp.reng/BlendMode.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
     }
+}
+
+final enum class com.rohittp.reng/ContextOwnership : kotlin/Enum<com.rohittp.reng/ContextOwnership> { // com.rohittp.reng/ContextOwnership|null[0]
+    enum entry EXCLUSIVE // com.rohittp.reng/ContextOwnership.EXCLUSIVE|null[0]
+    enum entry EXCLUSIVE_CHECKED // com.rohittp.reng/ContextOwnership.EXCLUSIVE_CHECKED|null[0]
+    enum entry SHARED // com.rohittp.reng/ContextOwnership.SHARED|null[0]
+
+    final val entries // com.rohittp.reng/ContextOwnership.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.rohittp.reng/ContextOwnership> // com.rohittp.reng/ContextOwnership.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.rohittp.reng/ContextOwnership // com.rohittp.reng/ContextOwnership.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.rohittp.reng/ContextOwnership> // com.rohittp.reng/ContextOwnership.values|values#static(){}[0]
 }
 
 final enum class com.rohittp.reng/DiagnosticCode : kotlin/Enum<com.rohittp.reng/DiagnosticCode> { // com.rohittp.reng/DiagnosticCode|null[0]
@@ -571,6 +583,7 @@ sealed interface com.rohittp.reng/Renderer : kotlin/AutoCloseable { // com.rohit
     abstract fun queryResources(com.rohittp.reng/ResourceSelector = ...): com.rohittp.reng/ResourceReport // com.rohittp.reng/Renderer.queryResources|queryResources(com.rohittp.reng.ResourceSelector){}[0]
     abstract fun readAhead(kotlin.collections/List<com.rohittp.reng/FramePlan>) // com.rohittp.reng/Renderer.readAhead|readAhead(kotlin.collections.List<com.rohittp.reng.FramePlan>){}[0]
     abstract fun registerExternalSource(kotlin/String, com.rohittp.reng/ExternalFrameSource) // com.rohittp.reng/Renderer.registerExternalSource|registerExternalSource(kotlin.String;com.rohittp.reng.ExternalFrameSource){}[0]
+    abstract fun setMaximumTilesRasterisedPerFrame(kotlin/Int?) // com.rohittp.reng/Renderer.setMaximumTilesRasterisedPerFrame|setMaximumTilesRasterisedPerFrame(kotlin.Int?){}[0]
     abstract fun unregisterExternalSource(kotlin/String) // com.rohittp.reng/Renderer.unregisterExternalSource|unregisterExternalSource(kotlin.String){}[0]
     abstract suspend fun awaitReadAheadIdle() // com.rohittp.reng/Renderer.awaitReadAheadIdle|awaitReadAheadIdle(){}[0]
     abstract suspend fun cancelPreparations() // com.rohittp.reng/Renderer.cancelPreparations|cancelPreparations(){}[0]
@@ -797,6 +810,15 @@ final class com.rohittp.reng/BasemapSelection { // com.rohittp.reng/BasemapSelec
     final object Companion { // com.rohittp.reng/BasemapSelection.Companion|null[0]
         final fun serializer(): kotlinx.serialization/KSerializer<com.rohittp.reng/BasemapSelection> // com.rohittp.reng/BasemapSelection.Companion.serializer|serializer(){}[0]
     }
+}
+
+final class com.rohittp.reng/BasemapTileRenderResult { // com.rohittp.reng/BasemapTileRenderResult|null[0]
+    constructor <init>(kotlin/ByteArray, kotlin/String) // com.rohittp.reng/BasemapTileRenderResult.<init>|<init>(kotlin.ByteArray;kotlin.String){}[0]
+
+    final val contentKey // com.rohittp.reng/BasemapTileRenderResult.contentKey|{}contentKey[0]
+        final fun <get-contentKey>(): kotlin/String // com.rohittp.reng/BasemapTileRenderResult.contentKey.<get-contentKey>|<get-contentKey>(){}[0]
+    final val rgbaBytes // com.rohittp.reng/BasemapTileRenderResult.rgbaBytes|{}rgbaBytes[0]
+        final fun <get-rgbaBytes>(): kotlin/ByteArray // com.rohittp.reng/BasemapTileRenderResult.rgbaBytes.<get-rgbaBytes>|<get-rgbaBytes>(){}[0]
 }
 
 final class com.rohittp.reng/Bloom { // com.rohittp.reng/Bloom|null[0]
@@ -1249,12 +1271,14 @@ final class com.rohittp.reng/RenGException : kotlin/RuntimeException { // com.ro
 }
 
 final class com.rohittp.reng/RendererConfiguration { // com.rohittp.reng/RendererConfiguration|null[0]
-    constructor <init>(com.rohittp.reng/OutputPixelSize, com.rohittp.reng/Transport, com.rohittp.reng/Store, com.rohittp.reng/ResourceLocator? = ..., com.rohittp.reng/ResourceLimits = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.rohittp.reng/DiagnosticSink = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin.collections/List<com.rohittp.reng/ResourceLocator> = ..., kotlin/Boolean = ..., kotlin/Long = ...) // com.rohittp.reng/RendererConfiguration.<init>|<init>(com.rohittp.reng.OutputPixelSize;com.rohittp.reng.Transport;com.rohittp.reng.Store;com.rohittp.reng.ResourceLocator?;com.rohittp.reng.ResourceLimits;kotlin.Int;kotlin.Int;kotlin.Int;com.rohittp.reng.DiagnosticSink;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Boolean;kotlin.collections.List<com.rohittp.reng.ResourceLocator>;kotlin.Boolean;kotlin.Long){}[0]
+    constructor <init>(com.rohittp.reng/OutputPixelSize, com.rohittp.reng/Transport, com.rohittp.reng/Store, com.rohittp.reng/ResourceLocator? = ..., com.rohittp.reng/ResourceLimits = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., com.rohittp.reng/DiagnosticSink = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin.collections/List<com.rohittp.reng/ResourceLocator> = ..., kotlin/Boolean = ..., kotlin/Long = ..., com.rohittp.reng/ContextOwnership = ...) // com.rohittp.reng/RendererConfiguration.<init>|<init>(com.rohittp.reng.OutputPixelSize;com.rohittp.reng.Transport;com.rohittp.reng.Store;com.rohittp.reng.ResourceLocator?;com.rohittp.reng.ResourceLimits;kotlin.Int;kotlin.Int;kotlin.Int;com.rohittp.reng.DiagnosticSink;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Boolean;kotlin.collections.List<com.rohittp.reng.ResourceLocator>;kotlin.Boolean;kotlin.Long;com.rohittp.reng.ContextOwnership){}[0]
 
     final val additionalBasemapStyles // com.rohittp.reng/RendererConfiguration.additionalBasemapStyles|{}additionalBasemapStyles[0]
         final fun <get-additionalBasemapStyles>(): kotlin.collections/List<com.rohittp.reng/ResourceLocator> // com.rohittp.reng/RendererConfiguration.additionalBasemapStyles.<get-additionalBasemapStyles>|<get-additionalBasemapStyles>(){}[0]
     final val basemapStyle // com.rohittp.reng/RendererConfiguration.basemapStyle|{}basemapStyle[0]
         final fun <get-basemapStyle>(): com.rohittp.reng/ResourceLocator? // com.rohittp.reng/RendererConfiguration.basemapStyle.<get-basemapStyle>|<get-basemapStyle>(){}[0]
+    final val contextOwnership // com.rohittp.reng/RendererConfiguration.contextOwnership|{}contextOwnership[0]
+        final fun <get-contextOwnership>(): com.rohittp.reng/ContextOwnership // com.rohittp.reng/RendererConfiguration.contextOwnership.<get-contextOwnership>|<get-contextOwnership>(){}[0]
     final val diagnosticSink // com.rohittp.reng/RendererConfiguration.diagnosticSink|{}diagnosticSink[0]
         final fun <get-diagnosticSink>(): com.rohittp.reng/DiagnosticSink // com.rohittp.reng/RendererConfiguration.diagnosticSink.<get-diagnosticSink>|<get-diagnosticSink>(){}[0]
     final val extendGroundPastPoles // com.rohittp.reng/RendererConfiguration.extendGroundPastPoles|{}extendGroundPastPoles[0]
@@ -1870,3 +1894,40 @@ final value class com.rohittp.reng/FramebufferName { // com.rohittp.reng/Framebu
 }
 
 final fun com.rohittp.reng/createRenderer(com.rohittp.reng/RendererConfiguration): com.rohittp.reng/Renderer // com.rohittp.reng/createRenderer|createRenderer(com.rohittp.reng.RendererConfiguration){}[0]
+
+// Targets: [wasmJs]
+final enum class com.rohittp.reng/WebGlObjectKind : kotlin/Enum<com.rohittp.reng/WebGlObjectKind> { // com.rohittp.reng/WebGlObjectKind|null[0]
+    enum entry BUFFER // com.rohittp.reng/WebGlObjectKind.BUFFER|null[0]
+    enum entry FRAMEBUFFER // com.rohittp.reng/WebGlObjectKind.FRAMEBUFFER|null[0]
+    enum entry PROGRAM // com.rohittp.reng/WebGlObjectKind.PROGRAM|null[0]
+    enum entry RENDERBUFFER // com.rohittp.reng/WebGlObjectKind.RENDERBUFFER|null[0]
+    enum entry SAMPLER // com.rohittp.reng/WebGlObjectKind.SAMPLER|null[0]
+    enum entry SHADER // com.rohittp.reng/WebGlObjectKind.SHADER|null[0]
+    enum entry TEXTURE // com.rohittp.reng/WebGlObjectKind.TEXTURE|null[0]
+    enum entry TRANSFORM_FEEDBACK // com.rohittp.reng/WebGlObjectKind.TRANSFORM_FEEDBACK|null[0]
+    enum entry VERTEX_ARRAY // com.rohittp.reng/WebGlObjectKind.VERTEX_ARRAY|null[0]
+
+    final val entries // com.rohittp.reng/WebGlObjectKind.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.rohittp.reng/WebGlObjectKind> // com.rohittp.reng/WebGlObjectKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.rohittp.reng/WebGlObjectKind // com.rohittp.reng/WebGlObjectKind.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.rohittp.reng/WebGlObjectKind> // com.rohittp.reng/WebGlObjectKind.values|values#static(){}[0]
+}
+
+// Targets: [wasmJs]
+final fun com.rohittp.reng/clearCurrentWebGl2Context() // com.rohittp.reng/clearCurrentWebGl2Context|clearCurrentWebGl2Context(){}[0]
+
+// Targets: [wasmJs]
+final fun com.rohittp.reng/forgetWebGlObjectName(kotlin.js/JsAny, com.rohittp.reng/WebGlObjectKind, kotlin/Int) // com.rohittp.reng/forgetWebGlObjectName|forgetWebGlObjectName(kotlin.js.JsAny;com.rohittp.reng.WebGlObjectKind;kotlin.Int){}[0]
+
+// Targets: [wasmJs]
+final fun com.rohittp.reng/installBasemapTileRenderer(kotlin.coroutines/SuspendFunction7<kotlin/String, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/String, com.rohittp.reng/ResourceAccessMode, com.rohittp.reng/BasemapTileRenderResult>) // com.rohittp.reng/installBasemapTileRenderer|installBasemapTileRenderer(kotlin.coroutines.SuspendFunction7<kotlin.String,kotlin.Int,kotlin.Int,kotlin.Int,kotlin.Int,kotlin.String,com.rohittp.reng.ResourceAccessMode,com.rohittp.reng.BasemapTileRenderResult>){}[0]
+
+// Targets: [wasmJs]
+final fun com.rohittp.reng/makeWebGl2ContextCurrent(kotlin.js/JsAny) // com.rohittp.reng/makeWebGl2ContextCurrent|makeWebGl2ContextCurrent(kotlin.js.JsAny){}[0]
+
+// Targets: [wasmJs]
+final fun com.rohittp.reng/webGlObjectForName(kotlin.js/JsAny, com.rohittp.reng/WebGlObjectKind, kotlin/Int): kotlin.js/JsAny? // com.rohittp.reng/webGlObjectForName|webGlObjectForName(kotlin.js.JsAny;com.rohittp.reng.WebGlObjectKind;kotlin.Int){}[0]
+
+// Targets: [wasmJs]
+final fun com.rohittp.reng/webGlObjectName(kotlin.js/JsAny, com.rohittp.reng/WebGlObjectKind, kotlin.js/JsAny): kotlin/Int // com.rohittp.reng/webGlObjectName|webGlObjectName(kotlin.js.JsAny;com.rohittp.reng.WebGlObjectKind;kotlin.js.JsAny){}[0]

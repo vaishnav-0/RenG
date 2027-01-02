@@ -38,7 +38,6 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 
 /**
  * ADR 0099's gate: frames carrying a `Line3D`, drawn through the public API, read back off a real driver.
@@ -49,7 +48,7 @@ import kotlinx.coroutines.runBlocking
  * gates; what these cases measure is RenG's line vertex stage: extrusion, width, trimming, `t`, `s`,
  * occlusion and draw state.
  */
-internal fun runLine3DReadbackSuite(
+internal suspend fun runLine3DReadbackSuite(
     binding: GlBinding,
     probe: RenderContextProbe,
     dialect: ShaderDialect,
@@ -68,7 +67,7 @@ internal fun runLine3DReadbackSuite(
     )
     val failures = ArrayList<String>()
     var cases = 0
-    fun case(name: String, body: () -> Unit) {
+    suspend fun case(name: String, body: suspend () -> Unit) {
         cases += 1
         try {
             body()
@@ -122,8 +121,9 @@ private const val ACROSS_FRAGMENT: String =
     "#version 300 es\nprecision highp float;\nout vec4 colour;\n" +
         "void main() { colour = vec4(rengLineS * 0.5 + 0.5, 0.0, 0.0, 1.0); }\n"
 
+/** Writes its output before discarding: WebGL refuses a draw whose program never writes a live draw buffer. */
 private const val DISCARD_FRAGMENT: String =
-    "#version 300 es\nprecision highp float;\nout vec4 colour;\nvoid main() { discard; }\n"
+    "#version 300 es\nprecision highp float;\nout vec4 colour;\nvoid main() { colour = vec4(1.0); discard; }\n"
 
 private const val SHADE_FRAGMENT: String =
     "#version 300 es\nprecision highp float;\nout vec4 colour;\n" +
@@ -145,7 +145,7 @@ private const val QUAD_PAIR_GLB_URL: String = "https://models.example/line-quad-
 private val FLAT_CAMERA: Camera = Camera(0.0, 0.0, 1.0, 0.0, 0.0)
 
 /** A horizontal line through the centre row, at an exact pixel centre, is exactly `w` rows tall. */
-private fun assertPixelWidthIsExact(fixture: LineFixture) {
+private suspend fun assertPixelWidthIsExact(fixture: LineFixture) {
     for (width in listOf(1.0, 6.0, 15.0)) {
         val frame = fixture.render(
             flatPlan(fixture, listOf(Line3D(equator(-20.0, 20.0), RED_FRAGMENT, width = LineWidth.Pixels(width)))),
@@ -161,7 +161,7 @@ private fun assertPixelWidthIsExact(fixture: LineFixture) {
 }
 
 /** A diagonal line's centre at three columns is where the endpoints' projections put it. */
-private fun assertDiagonalFollowsThePrediction(fixture: LineFixture) {
+private suspend fun assertDiagonalFollowsThePrediction(fixture: LineFixture) {
     val from = Vector3(-15.0, -25.0, 0.0)
     val to = Vector3(12.0, 30.0, 0.0)
     val frame = fixture.render(flatPlan(fixture, listOf(Line3D(listOf(from, to), RED_FRAGMENT, width = LineWidth.Pixels(4.0)))))
@@ -182,7 +182,7 @@ private fun assertDiagonalFollowsThePrediction(fixture: LineFixture) {
 }
 
 /** A program discarding `rengLineT > 0.5` on a symmetric equator line stops at the centre column. */
-private fun assertDrawOnHalf(fixture: LineFixture) {
+private suspend fun assertDrawOnHalf(fixture: LineFixture) {
     val frame = fixture.render(flatPlan(fixture, listOf(Line3D(equator(-20.0, 20.0), HALF_FRAGMENT, width = LineWidth.Pixels(6.0)))))
     val row = LINE_READBACK_PIXELS / 2
     val left = fixture.project(FLAT_CAMERA, Vector3(0.0, -20.0, 0.0)).first
@@ -197,7 +197,7 @@ private fun assertDrawOnHalf(fixture: LineFixture) {
 }
 
 /** A west-to-east line's left is north, up the screen: `s` reads `+1` at the top and `-1` at the bottom. */
-private fun assertAcrossCoordinate(fixture: LineFixture) {
+private suspend fun assertAcrossCoordinate(fixture: LineFixture) {
     val width = 32.0
     val frame = fixture.render(
         flatPlan(fixture, listOf(Line3D(equator(-20.0, 20.0), ACROSS_FRAGMENT, width = LineWidth.Pixels(width)))),
@@ -214,7 +214,7 @@ private fun assertAcrossCoordinate(fixture: LineFixture) {
 }
 
 /** A round cap draws a quarter width past the end on the axis; a butt cap draws nothing there. */
-private fun assertRoundCap(fixture: LineFixture) {
+private suspend fun assertRoundCap(fixture: LineFixture) {
     val width = 20.0
     val end = fixture.project(FLAT_CAMERA, Vector3(0.0, 20.0, 0.0)).first
     val probeColumn = (end + width / 4.0).toInt()
@@ -232,7 +232,7 @@ private fun assertRoundCap(fixture: LineFixture) {
  * Along a meridian under a pitched camera, a `Metres` width is the predicted `metres * scale * focal / w`
  * at a near and a far row -- wider near -- and, with a tiny width, the minimum everywhere.
  */
-private fun assertMetreWidth(fixture: LineFixture) {
+private suspend fun assertMetreWidth(fixture: LineFixture) {
     val camera = Camera(0.0, 0.0, 6.0, 0.0, 55.0)
     val resolved = fixture.resolveMercator(camera)
     val line = listOf(Vector3(-2.0, 0.0, 0.0), Vector3(3.0, 0.0, 0.0))
@@ -268,7 +268,7 @@ private fun assertMetreWidth(fixture: LineFixture) {
 private val GLOBE_CAMERA: Camera = Camera(0.0, 0.0, 0.5, 0.0, 0.0)
 
 /** A great-circle arc lifted 2,000 km at its middle: its peak is red where predicted, off the disc. */
-private fun assertGlobeArcPeak(fixture: LineFixture) {
+private suspend fun assertGlobeArcPeak(fixture: LineFixture) {
     val peakMetres = 1_500_000.0
     val points = (0..64).map { index ->
         val f = index / 64.0
@@ -295,8 +295,8 @@ private fun assertGlobeArcPeak(fixture: LineFixture) {
 }
 
 /** A meridian on the far side draws nothing at all; the same meridian on the near side draws. */
-private fun assertHiddenBehindTheGlobe(fixture: LineFixture) {
-    fun drawn(longitude: Double): Int {
+private suspend fun assertHiddenBehindTheGlobe(fixture: LineFixture) {
+    suspend fun drawn(longitude: Double): Int {
         val frame = fixture.render(
             FramePlan(fixture.nextFrameIndex(), GLOBE_CAMERA, ProjectionMode.GLOBE, drawBasemap = false, drawLabels = false,
                 lines = listOf(Line3D((0..20).map { Vector3(-20.0 + 2.0 * it, longitude, 0.0) }, RED_FRAGMENT, LineWidth.Pixels(4.0)))),
@@ -317,7 +317,7 @@ private fun assertHiddenBehindTheGlobe(fixture: LineFixture) {
  * [RenGException] naming `line.latitude`, where before the fix both projections refused it, and refused
  * it with an `IllegalArgumentException` from the diagnostic's own constructor.
  */
-private fun assertPolarGreatCircle(fixture: LineFixture) {
+private suspend fun assertPolarGreatCircle(fixture: LineFixture) {
     val camera = POLAR_CAMERA
     val points = (0..16).map { Vector3(50.0 + 2.5 * it, 0.0, 0.0) } +
         (1..16).map { Vector3(90.0 - 2.5 * it, 180.0, 0.0) }
@@ -353,7 +353,7 @@ private val POLAR_CAMERA: Camera = Camera(60.0, 0.0, 0.0, 0.0, 0.0)
  * A meridian from behind a pitched camera to in front of it: the visible part is a stripe down the centre
  * column reaching the bottom edge, and no pixel outside that stripe is drawn.
  */
-private fun assertNearPlane(fixture: LineFixture) {
+private suspend fun assertNearPlane(fixture: LineFixture) {
     val camera = Camera(0.0, 0.0, 10.0, 0.0, 60.0)
     val frame = fixture.render(
         FramePlan(fixture.nextFrameIndex(), camera, drawBasemap = false, drawLabels = false,
@@ -380,7 +380,7 @@ private fun assertNearPlane(fixture: LineFixture) {
 }
 
 /** A model lifted above a line, with the line in a later layer, hides the line where it covers it. */
-private fun assertModelOccludes(fixture: LineFixture) {
+private suspend fun assertModelOccludes(fixture: LineFixture) {
     val model = Model(
         placement = Placement(
             positionMode = AnchoringMode.MAP,
@@ -414,7 +414,7 @@ private fun assertModelOccludes(fixture: LineFixture) {
  * A line whose program discards every fragment, drawn before a translucent Geometry, leaves the frame
  * exactly the Geometry-only frame: the line run restores the blend and depth state it changed.
  */
-private fun assertNoStateLeaks(fixture: LineFixture) {
+private suspend fun assertNoStateLeaks(fixture: LineFixture) {
     val geometry = Geometry(
         topLeft = Vector3(10.0, -30.0, 0.0),
         bottomRight = Vector3(-10.0, 30.0, 0.0),
@@ -430,7 +430,7 @@ private fun assertNoStateLeaks(fixture: LineFixture) {
 }
 
 /** With a camera light straight at the viewer, the centre of the tube is fully lit and the edge is ambient. */
-private fun assertShade(fixture: LineFixture) {
+private suspend fun assertShade(fixture: LineFixture) {
     val frame = fixture.render(
         FramePlan(fixture.nextFrameIndex(), FLAT_CAMERA, drawBasemap = false, drawLabels = false,
             lighting = Lighting(LightAnchor.Camera(Vector3(0.0, 0.0, 1.0)), ambient = 0.2f, diffuse = 0.8f),
@@ -444,7 +444,7 @@ private fun assertShade(fixture: LineFixture) {
 }
 
 /** An emissive line under a frame bloom lights pixels beyond its own width; a plain one does not. */
-private fun assertEmissiveGlows(fixture: LineFixture) {
+private suspend fun assertEmissiveGlows(fixture: LineFixture) {
     fun plan(emissive: Boolean) = FramePlan(
         fixture.nextFrameIndex(), FLAT_CAMERA, drawBasemap = false, drawLabels = false,
         bloom = Bloom(intensity = 2f),
@@ -475,7 +475,7 @@ private class LineFixture(
 
     fun nextFrameIndex(): Long = frameIndex++
 
-    fun render(plan: FramePlan): LineFrame {
+    suspend fun render(plan: FramePlan): LineFrame {
         binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFramebuffer)
         binding.disable(GL_SCISSOR_TEST)
         binding.colorMask(true, true, true, true)
@@ -484,7 +484,7 @@ private class LineFixture(
         binding.clear(GL_COLOR_BUFFER_BIT)
         binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
 
-        val frame = runBlocking { renderer.prepare(plan) }
+        val frame = renderer.prepare(plan)
         try {
             renderer.draw(frame, renderTarget)
         } finally {

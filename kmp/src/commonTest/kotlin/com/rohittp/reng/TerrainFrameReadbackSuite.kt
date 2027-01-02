@@ -27,7 +27,6 @@ import kotlin.math.sqrt
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -150,7 +149,7 @@ import kotlinx.coroutines.sync.withLock
  * mutations could falsify, and an assertion no mutation can falsify is the definition of the vacuous
  * check this cycle has now found nine of.
  */
-internal fun runTerrainFrameReadbackSuite(
+internal suspend fun runTerrainFrameReadbackSuite(
     binding: GlBinding,
     probe: RenderContextProbe,
     dialect: ShaderDialect,
@@ -288,7 +287,7 @@ internal fun runTerrainFrameReadbackSuite(
 private class CollectedTerrainFrameFailures {
     private val messages: MutableList<String> = mutableListOf()
 
-    fun run(name: String, case: () -> Unit) {
+    suspend fun run(name: String, case: suspend () -> Unit) {
         try {
             case()
         } catch (error: AssertionError) {
@@ -353,7 +352,7 @@ private const val TERRAIN_FRAME_CASE_COUNT: Int = 17
  * Both projections, because ADR 0039 and the shared `GROUND_ELEVATION_SOURCE` move the two grounds
  * together and a seam closed in one projection is half a claim.
  */
-private fun assertAdjacentDisplacedTilesLeaveNoCrackInEitherProjection(fixture: TerrainFrameFixture) {
+private suspend fun assertAdjacentDisplacedTilesLeaveNoCrackInEitherProjection(fixture: TerrainFrameFixture) {
     ProjectionMode.entries.forEach { mode ->
         val flat = fixture.renderTerrain(SEAM_CAMERA, mode, DemRelief.SEA_LEVEL)
         val relief = fixture.renderTerrain(SEAM_CAMERA, mode, DemRelief.ALTERNATING_BY_TILE_COLUMN)
@@ -443,7 +442,7 @@ private fun assertAdjacentDisplacedTilesLeaveNoCrackInEitherProjection(fixture: 
  * The corners are asserted cleared as well, because every number above is a distance from a frame
  * edge and would be meaningless if the disc had grown to fill the frame.
  */
-private fun assertTheGlobeLimbFollowsTheReliefBeneathIt(fixture: TerrainFrameFixture) {
+private suspend fun assertTheGlobeLimbFollowsTheReliefBeneathIt(fixture: TerrainFrameFixture) {
     val flat = fixture.renderTerrain(LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.SEA_LEVEL)
     val eastern = fixture.renderTerrain(LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.EASTERN_HALF)
     val everywhere = fixture.renderTerrain(LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.SUMMIT)
@@ -544,7 +543,7 @@ private fun assertTheGlobeLimbFollowsTheReliefBeneathIt(fixture: TerrainFrameFix
  * two styles, so it additionally covers acquisition running at all, the granularity rule, and the
  * frame picking the ground program it picks.
  */
-private fun assertAFlatDemDrawsExactlyWhatANoTerrainStyleDraws(fixture: TerrainFrameFixture) {
+private suspend fun assertAFlatDemDrawsExactlyWhatANoTerrainStyleDraws(fixture: TerrainFrameFixture) {
     val mercatorPlain = fixture.renderPlain(SEAM_CAMERA, ProjectionMode.MERCATOR)
     val mercatorFlat = fixture.renderTerrain(SEAM_CAMERA, ProjectionMode.MERCATOR, DemRelief.SEA_LEVEL)
     assertTrue(
@@ -595,7 +594,7 @@ private fun assertAFlatDemDrawsExactlyWhatANoTerrainStyleDraws(fixture: TerrainF
  * landing on integer pixels differently. The single Mercator pixel is the reason this arm is a budget
  * rather than an equality.
  */
-private fun assertFlatDemLeavesTheFrameAlone(
+private suspend fun assertFlatDemLeavesTheFrameAlone(
     mode: ProjectionMode,
     plain: TerrainFrame,
     flat: TerrainFrame,
@@ -673,7 +672,7 @@ private fun assertFlatDemLeavesTheFrameAlone(
  * fraction from `globeMetresToLogicalPixels` and would fail if the globe borrowed Mercator's
  * latitude term.
  */
-private fun assertTheTwoProjectionsDisplaceTheSameGroundAndPartByCurvature(fixture: TerrainFrameFixture) {
+private suspend fun assertTheTwoProjectionsDisplaceTheSameGroundAndPartByCurvature(fixture: TerrainFrameFixture) {
     val mercatorFlat = fixture.renderTerrain(SEAM_CAMERA, ProjectionMode.MERCATOR, DemRelief.SEA_LEVEL)
     val mercatorRaised = fixture.renderTerrain(SEAM_CAMERA, ProjectionMode.MERCATOR, DemRelief.SUMMIT)
     val globeFlat = fixture.renderTerrain(SEAM_CAMERA, ProjectionMode.GLOBE, DemRelief.SEA_LEVEL)
@@ -822,7 +821,7 @@ internal enum class DemRelief {
  * reads a cell's corners or the texel underneath is invisible on a plateau -- that is
  * `GroundSurfaceTest`'s subject, and the relief cases below are where it reaches a pixel.
  */
-private fun assertAGroundRelativePlacementRidesTheSurfaceInBothProjections(fixture: TerrainFrameFixture) {
+private suspend fun assertAGroundRelativePlacementRidesTheSurfaceInBothProjections(fixture: TerrainFrameFixture) {
     ProjectionMode.entries.forEach { mode ->
         val camera = if (mode == ProjectionMode.MERCATOR) ANCHOR_CAMERA else LIMB_CAMERA
         val atSeaLevel = fixture.renderTerrain(
@@ -888,7 +887,7 @@ private fun assertAGroundRelativePlacementRidesTheSurfaceInBothProjections(fixtu
  *   "the ridge buries things" would be an assumption rather than a measurement, and a build whose
  *   ground wrote no depth at all would pass the first two.
  */
-private fun assertADrapedGeometryFollowsTheRidgeRatherThanCuttingThroughIt(fixture: TerrainFrameFixture) {
+private suspend fun assertADrapedGeometryFollowsTheRidgeRatherThanCuttingThroughIt(fixture: TerrainFrameFixture) {
     val draped = fixture.renderFine(
         RIDGE_CAMERA, ProjectionMode.MERCATOR, DemRelief.RIDGE,
         geometries = listOf(ridgeGeometry(AltitudeMode.GROUND_RELATIVE, 0.0)),
@@ -975,7 +974,7 @@ private fun assertADrapedGeometryFollowsTheRidgeRatherThanCuttingThroughIt(fixtu
  * **One camera.** The spike swept five pitch-and-bearing pairs and found the residual varying by a
  * factor of two across them; this asserts pitch 0, which is where its own lift ladder was measured.
  */
-private fun assertTheCoplanarDrapeSurvivesTheGroundItRides(fixture: TerrainFrameFixture) {
+private suspend fun assertTheCoplanarDrapeSurvivesTheGroundItRides(fixture: TerrainFrameFixture) {
     val groundOnly = fixture.renderFine(RIDGE_CAMERA, ProjectionMode.MERCATOR, DemRelief.RIDGE)
     val raised = fixture.renderFine(
         RIDGE_CAMERA, ProjectionMode.MERCATOR, DemRelief.RIDGE,
@@ -1039,7 +1038,7 @@ private fun assertTheCoplanarDrapeSurvivesTheGroundItRides(fixture: TerrainFrame
  * The raised frame is the sensitivity control on the same terms as everywhere else in this file: two
  * frames agree trivially if the instrument cannot see altitude at all.
  */
-private fun assertWithoutTerrainAGroundRelativeAltitudeIsAbsolute(fixture: TerrainFrameFixture) {
+private suspend fun assertWithoutTerrainAGroundRelativeAltitudeIsAbsolute(fixture: TerrainFrameFixture) {
     ProjectionMode.entries.forEach { mode ->
         val camera = if (mode == ProjectionMode.MERCATOR) ANCHOR_CAMERA else LIMB_CAMERA
         val absolute = fixture.renderPlain(
@@ -1114,7 +1113,7 @@ private fun assertWithoutTerrainAGroundRelativeAltitudeIsAbsolute(fixture: Terra
  * differ by an enum. The terrain under this footprint runs 36 to 214 km, so the absolute one is buried
  * over most of it and the drape over none.
  */
-private fun assertAGlobeGeometryDrapesToo(fixture: TerrainFrameFixture) {
+private suspend fun assertAGlobeGeometryDrapesToo(fixture: TerrainFrameFixture) {
     val draped = fixture.renderTerrain(
         LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.RIDGE,
         geometries = listOf(
@@ -1255,7 +1254,7 @@ private val DRAPE_SHADER_PAIR: ShaderPair = ShaderPair(
  * The terrain renderer overriding to its own style's value must also be the frame without an
  * override, which is the `null`-means-the-style half.
  */
-private fun assertAFrameExaggerationReplacesTheStyles(fixture: TerrainFrameFixture) {
+private suspend fun assertAFrameExaggerationReplacesTheStyles(fixture: TerrainFrameFixture) {
     ProjectionMode.entries.forEach { mode ->
         val camera = if (mode == ProjectionMode.MERCATOR) ANCHOR_CAMERA else LIMB_CAMERA
         val stickers = listOf(anchorSticker(camera, AltitudeMode.GROUND_RELATIVE, 0.0))
@@ -1317,7 +1316,7 @@ private fun assertAFrameExaggerationReplacesTheStyles(fixture: TerrainFrameFixtu
  * `Float` to a few millimetres rather than to zero, which 500 times over moves one limb pixel
  * (measured on `Apple M2 Pro`), so that comparison carries case 3's flat-DEM budget instead.
  */
-private fun assertDoublingTheExaggerationDoublesTheLimbsRise(fixture: TerrainFrameFixture) {
+private suspend fun assertDoublingTheExaggerationDoublesTheLimbsRise(fixture: TerrainFrameFixture) {
     val camera = fixture.globeCamera(LIMB_CAMERA)
     val eye = camera.eyeGlobeFixed
     val distance = sqrt(eye.dot(eye))
@@ -1403,11 +1402,11 @@ private fun assertDoublingTheExaggerationDoublesTheLimbsRise(fixture: TerrainFra
  * does not move (132 pixels measured on `Apple M2 Pro`); an absolute zero stays buried, which is what keeps the identity from being met by a
  * sticker that never drew.
  */
-private fun assertAGroundRelativeStickerRidesTheFrameExaggeration(fixture: TerrainFrameFixture) {
+private suspend fun assertAGroundRelativeStickerRidesTheFrameExaggeration(fixture: TerrainFrameFixture) {
     val exaggeration = 0.5 * TERRAIN_STYLE_EXAGGERATION
     ProjectionMode.entries.forEach { mode ->
         val camera = if (mode == ProjectionMode.MERCATOR) ANCHOR_CAMERA else LIMB_CAMERA
-        fun withSticker(altitudeMode: AltitudeMode, altitudeMetres: Double): TerrainFrame =
+        suspend fun withSticker(altitudeMode: AltitudeMode, altitudeMetres: Double): TerrainFrame =
             fixture.renderTerrain(
                 camera, mode, DemRelief.SUMMIT,
                 stickers = listOf(anchorSticker(camera, altitudeMode, altitudeMetres)),
@@ -1453,7 +1452,7 @@ private fun assertAGroundRelativeStickerRidesTheFrameExaggeration(fixture: Terra
  * is keyed by its content alone (`PaddedDemTexture.contentKey`), so it is not re-uploaded either; the
  * exaggeration is a uniform and a multiplier on the CPU surface, chosen after acquisition.
  */
-private fun assertChangingTheExaggerationPreparesNothingNew(fixture: TerrainFrameFixture) {
+private suspend fun assertChangingTheExaggerationPreparesNothingNew(fixture: TerrainFrameFixture) {
     ProjectionMode.entries.forEach { mode ->
         val camera = if (mode == ProjectionMode.MERCATOR) SEAM_CAMERA else LIMB_CAMERA
         val warm = fixture.preparationWork(camera, mode, DemRelief.SUMMIT, terrainExaggeration = 40.0)
@@ -1517,7 +1516,7 @@ private const val MAXIMUM_DOUBLING_RATIO_ERROR: Double = 0.1
  * limbs must land exactly where the sea-level DEM's do, and the whole frame within case 3's
  * subdivision budget of it (the sea-level triple decodes in `Float` to a few millimetres, not to 0).
  */
-private fun assertATerrainFloorSmoothsTheSea(fixture: TerrainFrameFixture) {
+private suspend fun assertATerrainFloorSmoothsTheSea(fixture: TerrainFrameFixture) {
     val seaLevel = fixture.renderTerrain(
         LIMB_CAMERA, ProjectionMode.GLOBE, DemRelief.SEA_LEVEL, terrainFloorMetres = 0.0,
     )
@@ -1564,10 +1563,10 @@ private fun assertATerrainFloorSmoothsTheSea(fixture: TerrainFrameFixture) {
  * which is the control that keeps the first identity from being met by a lookup that ignores the
  * DEM. The two ground-relative frames must differ.
  */
-private fun assertAGroundRelativeStickerRidesTheFlooredSurface(fixture: TerrainFrameFixture) {
+private suspend fun assertAGroundRelativeStickerRidesTheFlooredSurface(fixture: TerrainFrameFixture) {
     ProjectionMode.entries.forEach { mode ->
         val camera = if (mode == ProjectionMode.MERCATOR) ANCHOR_CAMERA else LIMB_CAMERA
-        fun withSticker(altitudeMode: AltitudeMode, altitudeMetres: Double, floor: Double?): TerrainFrame =
+        suspend fun withSticker(altitudeMode: AltitudeMode, altitudeMetres: Double, floor: Double?): TerrainFrame =
             fixture.renderTerrain(
                 camera, mode, DemRelief.BASIN,
                 stickers = listOf(anchorSticker(camera, altitudeMode, altitudeMetres)),
@@ -1628,7 +1627,7 @@ private const val BASIN_METRES: Double = -1_000.0
  * The lower half's count is asserted against a floor too, so a build that dropped the sticker's lower
  * half in *both* frames cannot pass on the equality alone.
  */
-private fun assertABillboardOnDisplacedGroundIsDrawnWhole(fixture: TerrainFrameFixture) {
+private suspend fun assertABillboardOnDisplacedGroundIsDrawnWhole(fixture: TerrainFrameFixture) {
     // Every frame is measured and printed before anything is asserted, so one run reports all four.
     val checks = ArrayList<() -> Unit>()
     ProjectionMode.entries.forEach { mode ->
@@ -1683,7 +1682,7 @@ private fun assertABillboardOnDisplacedGroundIsDrawnWhole(fixture: TerrainFrameF
  * quad is centred on it); and over the relief *without* the sticker, that pixel must show the raised
  * tile's ink -- the plateau, and nothing else, is what stands in front of the anchor there.
  */
-private fun assertABillboardWhoseAnchorIsBehindTheReliefIsHidden(fixture: TerrainFrameFixture) {
+private suspend fun assertABillboardWhoseAnchorIsBehindTheReliefIsHidden(fixture: TerrainFrameFixture) {
     ProjectionMode.entries.forEach { mode ->
         val stickers = listOf(billboard(HIDDEN_BILLBOARD_CAMERA.latitude, HIDDEN_BILLBOARD_LONGITUDE, 0.0))
         val open = fixture.renderTerrain(HIDDEN_BILLBOARD_CAMERA, mode, DemRelief.SEA_LEVEL, stickers = stickers)
@@ -1772,7 +1771,7 @@ private class TerrainFrameFixture(
 ) {
     private var frameIndex: Long = 0L
 
-    fun renderTerrain(
+    suspend fun renderTerrain(
         camera: Camera,
         mode: ProjectionMode,
         relief: DemRelief,
@@ -1793,7 +1792,7 @@ private class TerrainFrameFixture(
      * transport requests its `prepare()` made, and how many basemap tiles it rasterised rather than
      * took from residency (ADR 0046).
      */
-    fun preparationWork(
+    suspend fun preparationWork(
         camera: Camera,
         mode: ProjectionMode,
         relief: DemRelief,
@@ -1801,7 +1800,7 @@ private class TerrainFrameFixture(
         terrainFloorMetres: Double? = null,
     ): PreparationWork {
         transport.relief = relief
-        val before = transport.requests
+        val before = transport.requests()
         var rasterised = 0
         render(
             terrainRenderer, terrainTarget, camera, mode,
@@ -1809,11 +1808,11 @@ private class TerrainFrameFixture(
             terrainFloorMetres = terrainFloorMetres,
             onPrepared = { frame -> rasterised = (frame as RenGPreparedFrame).basemapTiles.size },
         )
-        return PreparationWork(requests = transport.requests - before, rasterisedTiles = rasterised)
+        return PreparationWork(requests = transport.requests() - before, rasterisedTiles = rasterised)
     }
 
     /** [renderTerrain] against the `exaggeration: 1.5` style — see [FINE_TERRAIN_STYLE_JSON]. */
-    fun renderFine(
+    suspend fun renderFine(
         camera: Camera,
         mode: ProjectionMode,
         relief: DemRelief,
@@ -1825,7 +1824,7 @@ private class TerrainFrameFixture(
         return render(fineRenderer, fineTarget, camera, mode, stickers, geometries, terrainExaggeration)
     }
 
-    fun renderPlain(
+    suspend fun renderPlain(
         camera: Camera,
         mode: ProjectionMode,
         stickers: List<Sticker> = emptyList(),
@@ -1843,7 +1842,7 @@ private class TerrainFrameFixture(
             ) as SpatialOutcome.Success<ResolvedGlobeCamera>
             ).value
 
-    private fun render(
+    private suspend fun render(
         renderer: Renderer,
         renderTarget: RenderTarget,
         camera: Camera,
@@ -1864,7 +1863,7 @@ private class TerrainFrameFixture(
 
         // prepare() is suspending and reaches the Rentile engine on Dispatchers.Default; draw() is
         // synchronous GL work that must happen on the thread holding the context, so the two are
-        // split rather than run inside one runBlocking body.
+        // split rather than run inside one blocking body.
         val plan = FramePlan(
             frameIndex = frameIndex++,
             camera = camera,
@@ -1875,7 +1874,7 @@ private class TerrainFrameFixture(
             terrainExaggeration = terrainExaggeration,
             terrainFloorMetres = terrainFloorMetres,
         )
-        val frame = runBlocking { renderer.prepare(plan) }
+        val frame = renderer.prepare(plan)
         onPrepared(frame)
         try {
             renderer.draw(frame, renderTarget)
@@ -2533,7 +2532,7 @@ internal class TerrainFrameTransport : Transport {
     private var answered: Int = 0
 
     /** Every request this transport has answered, for [TerrainFrameFixture.preparationWork]. */
-    val requests: Int get() = runBlocking { requestLock.withLock { answered } }
+    suspend fun requests(): Int = requestLock.withLock { answered }
 
     override suspend fun execute(request: TransportRequest): TransportResponse {
         requestLock.withLock { answered += 1 }

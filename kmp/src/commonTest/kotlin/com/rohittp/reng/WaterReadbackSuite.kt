@@ -34,7 +34,6 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 
 /**
  * ADR 0098's gate: frames that name a water mask, drawn through the public API, read back off a real
@@ -57,7 +56,7 @@ import kotlinx.coroutines.runBlocking
  * What it does **not** claim: anything about vector-tile water layers, terrain, or the look; nothing
  * here compares against a stored image.
  */
-internal fun runWaterReadbackSuite(
+internal suspend fun runWaterReadbackSuite(
     binding: GlBinding,
     probe: RenderContextProbe,
     dialect: ShaderDialect,
@@ -85,7 +84,7 @@ internal fun runWaterReadbackSuite(
         probe,
     )
     val failures = ArrayList<String>()
-    fun case(name: String, body: () -> Unit) {
+    suspend fun case(name: String, body: suspend () -> Unit) {
         try {
             body()
             println("RenG water readback: PASSED [$name]")
@@ -168,7 +167,7 @@ private val MASK = BasemapSelection(style = 0, waterMask = WaterMask(style = 1))
  * read at all, so the frame is the unmasked frame to the byte, lit or unlit; and a specular term with
  * no mask contributes nothing, so a lit frame carrying one is the lit frame to the byte.
  */
-private fun assertNullIsIdentity(fixture: WaterFixture) {
+private suspend fun assertNullIsIdentity(fixture: WaterFixture) {
     val camera = globeCamera(0.0, 0.0)
     val lighting = Lighting(LightAnchor.Camera(Vector3(-0.5, 0.2, 1.0)), ambient = 0.4f, diffuse = 0.5f)
     val unlit = fixture.render(globePlan(fixture, camera))
@@ -189,7 +188,7 @@ private fun assertNullIsIdentity(fixture: WaterFixture) {
  * pixel grey; at strength zero the treated frame equals the untreated one; at half strength water is
  * halfway between.
  */
-private fun assertTintRecoloursWaterOnly(fixture: WaterFixture) {
+private suspend fun assertTintRecoloursWaterOnly(fixture: WaterFixture) {
     val camera = globeCamera(5.0, WATER_EAST)
     val resolved = fixture.resolveGlobe(camera)
     val untreated = fixture.render(globePlan(fixture, camera))
@@ -227,7 +226,7 @@ private fun assertTintRecoloursWaterOnly(fixture: WaterFixture) {
  * the water's to the land's through at least one intermediate value, monotonically, within a few
  * pixels: the mask's coverage survived rasterisation, reduction and sampling as a ramp, not a step.
  */
-private fun assertCoastlineIsAntialiased(fixture: WaterFixture) {
+private suspend fun assertCoastlineIsAntialiased(fixture: WaterFixture) {
     val camera = Camera(0.0, WATER_EAST, 3.0, 0.0, 0.0)
     val frame = fixture.render(
         FramePlan(
@@ -258,7 +257,7 @@ private fun assertCoastlineIsAntialiased(fixture: WaterFixture) {
  * is where the Double prediction puts it -- within three pixels -- and matches the predicted value
  * there; every land pixel matches the lit frame without specular, so the glint is zero off the water.
  */
-private fun assertGlintPeaksInTheWater(fixture: WaterFixture) {
+private suspend fun assertGlintPeaksInTheWater(fixture: WaterFixture) {
     val specular = Specular(strength = 0.4f, shininess = 32f)
     val lighting = Lighting(LightAnchor.Camera(Vector3(-0.7, 0.2, 1.0)), ambient = 0.4f, diffuse = 0.4f, specular = specular)
     val camera = globeCamera(0.0, 0.0)
@@ -305,7 +304,7 @@ private fun assertGlintPeaksInTheWater(fixture: WaterFixture) {
  * ADR 0098's ordering: the tint is applied before the light and the light's fade weighs only the
  * light, so a frame past `fadeZooms.end` with a tint and a glint is the unlit tinted frame to the byte.
  */
-private fun assertFadeKeepsTheTint(fixture: WaterFixture) {
+private suspend fun assertFadeKeepsTheTint(fixture: WaterFixture) {
     val camera = globeCamera(0.0, 0.0, zoom = 1.0)
     val faded = Lighting(
         LightAnchor.Camera(Vector3(-0.7, 0.2, 1.0)),
@@ -326,7 +325,7 @@ private fun assertFadeKeepsTheTint(fixture: WaterFixture) {
  * tinted, the eastern half -- which the mask would have called water too -- draws as the untreated
  * grey, and the frame reports `WATER_MASK_INCOMPLETE`.
  */
-private fun assertMissingMaskTileDrawsDry(fixture: WaterFixture) {
+private suspend fun assertMissingMaskTileDrawsDry(fixture: WaterFixture) {
     fixture.clearDiagnostics()
     val frame = fixture.render(
         FramePlan(
@@ -357,7 +356,7 @@ private fun assertMissingMaskTileDrawsDry(fixture: WaterFixture) {
  * A uniform half blend to red with a tint: land is the blend's midpoint, water is the tint applied to
  * that midpoint's luminance, so the mask reads the same tile through both textures in one draw.
  */
-private fun assertMaskWithBlend(fixture: WaterFixture) {
+private suspend fun assertMaskWithBlend(fixture: WaterFixture) {
     val camera = globeCamera(5.0, WATER_EAST)
     val resolved = fixture.resolveGlobe(camera)
     val frame = fixture.render(
@@ -400,7 +399,7 @@ private fun assertMaskWithBlend(fixture: WaterFixture) {
  * at detail `0` interior water is the tint itself, at `0.5` the tint times `mix(1, 2Y, 0.5)`, and at
  * the default `1` ADR 0098's `tint * 2Y`. Land stays red in all three.
  */
-private fun assertDetailFlattensTheImagery(fixture: WaterFixture) {
+private suspend fun assertDetailFlattensTheImagery(fixture: WaterFixture) {
     val camera = globeCamera(5.0, WATER_EAST)
     val resolved = fixture.resolveGlobe(camera)
     val redMasked = BasemapSelection(style = 2, waterMask = WaterMask(style = 1))
@@ -441,7 +440,7 @@ private fun assertDetailFlattensTheImagery(fixture: WaterFixture) {
  * which has no DEM, draws exactly the plain tint -- the shallows are read only where a DEM displaces
  * the ground.
  */
-private fun assertShallowsFollowTheDepth(fixture: WaterFixture) {
+private suspend fun assertShallowsFollowTheDepth(fixture: WaterFixture) {
     val camera = globeCamera(5.0, SHELF_EDGE + 20.0)
     val resolved = fixture.resolveGlobe(camera)
     val shallows = WaterShallows(red = 0.9f, green = 0.8f, blue = 0.2f, depthMetres = 1000f)
@@ -499,7 +498,7 @@ private fun assertShallowsFollowTheDepth(fixture: WaterFixture) {
  * read from one texel per vertex instead holds a texel's value across the cells inside it and steps at its edge:
  * up to half a texel (tens of metres here) off, which is the blocky shelf edge the reference recreation showed.
  */
-private fun assertShallowsInterpolateTheDepth(fixture: WaterFixture) {
+private suspend fun assertShallowsInterpolateTheDepth(fixture: WaterFixture) {
     val camera = globeCamera(5.0, -120.0)
     val resolved = fixture.resolveGlobe(camera)
     val shallows = WaterShallows(red = 0.9f, green = 0.8f, blue = 0.2f, depthMetres = 600f)
@@ -540,7 +539,7 @@ private fun assertShallowsInterpolateTheDepth(fixture: WaterFixture) {
  * depth (detail 0, so the flat ramp colour). With shallows as well, the shallows blend from their colour toward
  * the ramp's by their smoothstep. On the flat style, which has no DEM, the ramp draws the plain tint byte for byte.
  */
-private fun assertBathymetryFollowsTheDepth(fixture: WaterFixture) {
+private suspend fun assertBathymetryFollowsTheDepth(fixture: WaterFixture) {
     val camera = globeCamera(5.0, -120.0)
     val resolved = fixture.resolveGlobe(camera)
     val ramp = WaterBathymetry(
@@ -653,7 +652,7 @@ private val WAVE_LIGHT = Lighting(
 )
 
 /** Waves of strength zero, and a glint direction equal to the frame's light, are the glinting frame to the byte. */
-private fun assertCalmWavesAreIdentity(fixture: WaterFixture) {
+private suspend fun assertCalmWavesAreIdentity(fixture: WaterFixture) {
     val camera = globeCamera(0.0, 0.0)
     val glinting = fixture.render(globePlan(fixture, camera, lighting = WAVE_LIGHT, basemap = MASK, water = TINT))
     val calm = fixture.render(
@@ -679,7 +678,7 @@ private fun assertCalmWavesAreIdentity(fixture: WaterFixture) {
 }
 
 /** A glint direction is mirrored instead of the light: the peak lands where the override predicts. */
-private fun assertGlintDirectionMovesThePeak(fixture: WaterFixture) {
+private suspend fun assertGlintDirectionMovesThePeak(fixture: WaterFixture) {
     val camera = globeCamera(0.0, 0.0)
     val resolved = fixture.resolveGlobe(camera)
     val glintLight = Vector3(-0.3, -0.35, 1.0)
@@ -723,7 +722,7 @@ private fun assertGlintDirectionMovesThePeak(fixture: WaterFixture) {
  * Waves a few pixels long break the glint up: around the flat glint's peak the waved frame varies from pixel to
  * pixel far more than the smooth lobe does, while every land pixel is the flat-glint frame's to within one level.
  */
-private fun assertWavesTextureTheGlint(fixture: WaterFixture) {
+private suspend fun assertWavesTextureTheGlint(fixture: WaterFixture) {
     val camera = globeCamera(0.0, 0.0)
     val resolved = fixture.resolveGlobe(camera)
     val flat = fixture.render(globePlan(fixture, camera, lighting = WAVE_LIGHT, basemap = MASK, water = TINT))
@@ -772,7 +771,7 @@ private fun assertWavesTextureTheGlint(fixture: WaterFixture) {
  * Waves far finer than a pixel average away in the mip chain; their variance widens the glint. The lobe's peak
  * falls and the area it lights grows, against the same frame drawn flat.
  */
-private fun assertFineWavesWidenTheGlint(fixture: WaterFixture) {
+private suspend fun assertFineWavesWidenTheGlint(fixture: WaterFixture) {
     val camera = globeCamera(0.0, 0.0)
     val plain = fixture.render(globePlan(fixture, camera, lighting = WAVE_LIGHT.withSpecular(null), basemap = MASK, water = TINT))
     val flat = fixture.render(globePlan(fixture, camera, lighting = WAVE_LIGHT, basemap = MASK, water = TINT))
@@ -805,9 +804,9 @@ private fun assertFineWavesWidenTheGlint(fixture: WaterFixture) {
 }
 
 /** With a speed, a later time draws different water; without one, the time is ignored. */
-private fun assertWavesDriftWithTime(fixture: WaterFixture) {
+private suspend fun assertWavesDriftWithTime(fixture: WaterFixture) {
     val camera = globeCamera(0.0, 0.0)
-    fun at(speed: Float, time: Double): WaterFrame = fixture.render(
+    suspend fun at(speed: Float, time: Double): WaterFrame = fixture.render(
         globePlan(
             fixture, camera, lighting = WAVE_LIGHT, basemap = MASK,
             water = TINT.withWaves(WaterWaves(0.25f, 1_500_000f, speedMetresPerSecond = speed, timeSeconds = time)),
@@ -873,7 +872,7 @@ private class WaterFixture(
         assertTrue(reported.isEmpty(), "$what must not report WATER_MASK_INCOMPLETE: $reported")
     }
 
-    fun render(plan: FramePlan): WaterFrame {
+    suspend fun render(plan: FramePlan): WaterFrame {
         binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFramebuffer)
         binding.disable(GL_SCISSOR_TEST)
         binding.colorMask(true, true, true, true)
@@ -882,7 +881,7 @@ private class WaterFixture(
         binding.clear(GL_COLOR_BUFFER_BIT)
         binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
 
-        val frame = runBlocking { renderer.prepare(plan) }
+        val frame = renderer.prepare(plan)
         try {
             renderer.draw(frame, renderTarget)
         } finally {

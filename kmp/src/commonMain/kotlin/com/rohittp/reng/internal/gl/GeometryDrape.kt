@@ -397,9 +397,11 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
             indices[index * 2] = value.toByte()
             indices[index * 2 + 1] = (value.toInt() ushr 8).toByte()
         }
-        // Upload through ARRAY_BUFFER: do not replace the caller's VAO element binding.
-        binding.bindBuffer(GL_ARRAY_BUFFER, names[1])
-        binding.bufferData(GL_ARRAY_BUFFER, indices.size, indices, GL_STATIC_DRAW)
+        // Through this cache's own VAO, so the caller's VAO element binding is not replaced. WebGL fixes a
+        // buffer's kind at its first bind, so index data must never pass through ARRAY_BUFFER.
+        bindOwnVertexArray(binding)
+        binding.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, names[1])
+        binding.bufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size, indices, GL_STATIC_DRAW)
         val uploaded = UploadedDrapeMesh(
             vertexBuffer = names[0], indexBuffer = names[1], nodeCount = mesh.nodeCount,
             indexCount = mesh.triangleIndices.size, byteCount = byteCount,
@@ -427,13 +429,17 @@ internal class GeometryDrapeCache(private val maximumMeshBytes: Int = 16 * 1024 
         return output.name
     }
 
-    fun bindInput(binding: GlBinding, mesh: UploadedDrapeMesh) {
+    private fun bindOwnVertexArray(binding: GlBinding) {
         if (vertexArray == 0) {
             val names = IntArray(1)
             binding.genVertexArrays(1, names)
             vertexArray = names[0]
         }
         binding.bindVertexArray(vertexArray)
+    }
+
+    fun bindInput(binding: GlBinding, mesh: UploadedDrapeMesh) {
+        bindOwnVertexArray(binding)
         binding.bindBuffer(GL_ARRAY_BUFFER, mesh.vertexBuffer)
         binding.enableVertexAttribArray(0)
         binding.enableVertexAttribArray(1)

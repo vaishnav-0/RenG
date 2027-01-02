@@ -32,7 +32,6 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 
 /**
  * **ADR 0104's gate: a globe's polar cap is its edge smoothed toward one colour at the pole**, read back
@@ -58,7 +57,7 @@ import kotlinx.coroutines.runBlocking
  *   has never drawn a cap and again after the polar frames compiled the cap programs and built the strips
  *   is byte-identical.
  */
-internal fun runGlobePolarCapReadbackCase(binding: GlBinding, probe: RenderContextProbe) {
+internal suspend fun runGlobePolarCapReadbackCase(binding: GlBinding, probe: RenderContextProbe) {
     val target = createPolarCapTarget(binding)
     val renderer = createRenderer(
         RendererConfiguration(
@@ -73,7 +72,7 @@ internal fun runGlobePolarCapReadbackCase(binding: GlBinding, probe: RenderConte
     try {
         val renderTarget = renderer.mintRenderTarget(FramebufferName(target.toUInt()))
         var frameIndex = 0L
-        fun render(camera: Camera): ByteArray = renderPolarCapFrame(
+        suspend fun render(camera: Camera): ByteArray = renderPolarCapFrame(
             binding,
             renderer,
             renderTarget,
@@ -210,7 +209,7 @@ private class ContrastBin(val from: Double, val until: Double) {
             "mean ${mean().map { (it * 10.0).roundToInt() / 10.0 }}"
 }
 
-private fun renderPolarCapFrame(
+private suspend fun renderPolarCapFrame(
     binding: GlBinding,
     renderer: Renderer,
     renderTarget: RenderTarget,
@@ -224,7 +223,7 @@ private fun renderPolarCapFrame(
     binding.clearColor(0f, 96f / 255f, 32f / 255f, 1f)
     binding.clear(GL_COLOR_BUFFER_BIT)
     binding.bindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
-    val frame = runBlocking { renderer.prepare(plan) }
+    val frame = renderer.prepare(plan)
     try {
         renderer.draw(frame, renderTarget)
     } finally {
